@@ -3,6 +3,7 @@
 # Copyright 2021 Google LLC
 
 ifdef CONFIG_UT_BOOTSTD
+obj-$(CONFIG_BOOTMETH_LINUX_MENU) += linux_menu.o
 obj-$(CONFIG_BOOTSTD) += bootdev.o bootstd_common.o bootflow.o bootmeth.o
 obj-$(CONFIG_FIT) += image.o
 
