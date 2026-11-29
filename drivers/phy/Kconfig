@@ -336,3 +336,7 @@ config PHY_COMMON_PROPS
 	  device tree node.
 
 endmenu
+
+config PHY_SOPHGO_CV1800B_USB2
+	bool "Sophgo CV1800B USB2 PHY"
+	depends on PHY && CLK

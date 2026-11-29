@@ -42,7 +42,6 @@
 #include <asm/unaligned.h>
 #include <asm/io.h>
 
-#include <asm/mach-types.h>
 
 #include <power/regulator.h>
 
@@ -973,6 +972,14 @@ static int dwc2_phy_setup(struct udevice *dev, struct phy_bulk *phys)
 	if (ret)
 		return ret;
 
+	for (unsigned int i = 0; i < phys->count; i++) {
+		ret = generic_phy_set_mode(&phys->phys[i], PHY_MODE_USB_DEVICE, 0);
+		if (ret && ret != -ENOSYS && ret != -EOPNOTSUPP) {
+			generic_phy_exit_bulk(phys);
+			return ret;
+		}
+	}
+
 	ret = generic_phy_power_on_bulk(phys);
 	if (ret)
 		generic_phy_exit_bulk(phys);
@@ -1202,6 +1209,7 @@ static const struct usb_gadget_generic_ops dwc2_gadget_ops = {
 
 static const struct udevice_id dwc2_udc_otg_ids[] = {
 	{ .compatible = "snps,dwc2" },
+	{ .compatible = "sophgo,cv1800b-usb" },
 	{ .compatible = "brcm,bcm2835-usb" },
 	{ .compatible = "st,stm32mp15-hsotg",
 	  .data = (ulong)dwc2_set_stm32mp1_hsotg_params },

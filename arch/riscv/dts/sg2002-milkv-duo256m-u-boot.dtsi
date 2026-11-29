@@ -29,3 +29,10 @@
 #include <config.h>
 #include "sg2002-milkv-duo256m-binman.dtsi"
 #endif
+
+#ifdef CONFIG_USB_GADGET_DWC2_OTG
+&usb {
+	dr_mode = "peripheral";
+	status = "okay";
+};
+#endif

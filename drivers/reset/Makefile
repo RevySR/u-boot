@@ -41,3 +41,4 @@ obj-$(CONFIG_RESET_SPACEMIT_COMMON) += spacemit/
 
 obj-$(CONFIG_ARCH_STM32) += stm32/
 obj-$(CONFIG_ARCH_STM32MP) += stm32/
+obj-$(CONFIG_RESET_SOPHGO_CV1800B) += reset-cv1800b.o
