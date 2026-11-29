@@ -14,3 +14,8 @@
 &mdio {
 	status = "okay";
 };
+
+#if defined(CONFIG_BINMAN) && defined(CONFIG_SPL)
+#include <config.h>
+#include "sg2002-milkv-duo256m-binman.dtsi"
+#endif

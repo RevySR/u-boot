@@ -26,5 +26,8 @@ config ENV_SECT_SIZE
 config BOARD_SPECIFIC_OPTIONS
 	def_bool y
 	select SOPHGO_CV1800B
+	select SUPPORT_SPL
+	select BINMAN if SPL
+	select SPL_LOAD_BLOCK if SPL
 
 endif

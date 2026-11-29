@@ -4,3 +4,4 @@
 
 obj-y += ../milkv_duo/board.o
 obj-$(CONFIG_NET_LEGACY) += ../common/ethernet.o
+obj-$(CONFIG_SPL_BUILD) += spl.o ddr.o

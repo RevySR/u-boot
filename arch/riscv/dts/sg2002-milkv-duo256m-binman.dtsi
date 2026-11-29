@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+/ {
+	binman {
+		filename = "fip.bin";
+		align-size = <512>;
+
+		sophgo-spl {
+		};
+
+		fit {
+			description = "Milk-V Duo 256M firmware";
+			#address-cells = <1>;
+
+			images {
+				opensbi {
+					description = "OpenSBI FW_DYNAMIC";
+					type = "firmware";
+					os = "opensbi";
+					arch = "riscv";
+					compression = "none";
+					load = <0x80000000>;
+					entry = <0x80000000>;
+
+					opensbi {
+					};
+				};
+
+				uboot {
+					description = "U-Boot proper";
+					type = "standalone";
+					os = "u-boot";
+					arch = "riscv";
+					compression = "none";
+					load = <CONFIG_TEXT_BASE>;
+					entry = <CONFIG_TEXT_BASE>;
+
+					u-boot-nodtb {
+					};
+				};
+
+				fdt {
+					description = "Milk-V Duo 256M DTB";
+					type = "flat_dt";
+					arch = "riscv";
+					compression = "none";
+
+					u-boot-dtb {
+					};
+				};
+			};
+
+			configurations {
+				default = "conf";
+
+				conf {
+					description = "Milk-V Duo 256M";
+					firmware = "opensbi";
+					loadables = "uboot";
+					fdt = "fdt";
+				};
+			};
+		};
+	};
+};
