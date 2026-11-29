@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+#include <asm/global_data.h>
 #include <asm/io.h>
 #include <debug_uart.h>
 #include <linux/errno.h>
 #include <linux/libfdt.h>
 #include <linux/sizes.h>
+#include <linux/string.h>
 #include <spl.h>
 
 #include "ddr.h"
+
+DECLARE_GLOBAL_DATA_PTR;
 
 #define CV181X_ROM_GET_BOOT_SOURCE	0x04418020UL
 #define CV181X_ROM_LOAD_IMAGE		0x04418060UL
@@ -19,6 +23,8 @@
 #define CV181X_BL2_LIMIT		0x37000
 #define CV181X_SECTOR_SIZE		512
 
+/* JTAG can stage a FIT here after SPL initializes DDR. */
+#define DUO256M_RAM_FIT		0x83000000UL
 #define DUO256M_FIT_BUFFER		0x82000000UL
 #define DUO256M_FIT_MAX_SIZE		SZ_2M
 
@@ -71,6 +77,50 @@ static int duo256m_load_fit(struct spl_image_info *image,
 SPL_LOAD_IMAGE_METHOD("CV181x BootROM SD", 0, BOOT_DEVICE_BOARD,
 		      duo256m_load_fit);
 
+static bool duo256m_ram_boot(void)
+{
+	return gd->arch.firmware_fdt_addr == DUO256M_RAM_FIT;
+}
+
+static ulong duo256m_ram_read(struct spl_load_info *load, ulong offset,
+			     ulong size, void *buffer)
+{
+	if (offset > DUO256M_FIT_MAX_SIZE || size > DUO256M_FIT_MAX_SIZE - offset)
+		return 0;
+
+	memcpy(buffer, (const void *)(DUO256M_RAM_FIT + offset), size);
+	return size;
+}
+
+/* JTAG can break here and write the FIT once DDR is ready. */
+static int duo256m_load_ram(struct spl_image_info *image,
+			   struct spl_boot_device *bootdev)
+{
+	const void *fit = (const void *)DUO256M_RAM_FIT;
+	struct spl_load_info load;
+
+	if (fdt_check_header(fit) || fdt_totalsize(fit) > DUO256M_FIT_MAX_SIZE)
+		return -EINVAL;
+
+	spl_load_init(&load, duo256m_ram_read, NULL, 1);
+	return spl_load_simple_fit(image, &load, 0, (void *)fit);
+}
+SPL_LOAD_IMAGE_METHOD("JTAG RAM FIT", 0, BOOT_DEVICE_RAM, duo256m_load_ram);
+
+void spl_perform_board_fixups(struct spl_image_info *image)
+{
+	void *fdt = image->fdt_addr;
+	const char *source = duo256m_ram_boot() ? "ram" : "sd";
+	int chosen;
+
+	if (!fdt)
+		panic("Cannot pass Duo 256M boot source without a device tree\n");
+
+	chosen = fdt_path_offset(fdt, "/chosen");
+	if (chosen < 0 || fdt_setprop_string(fdt, chosen, "u-boot,boot-source", source))
+		panic("Cannot record Duo 256M boot source in the device tree\n");
+}
+
 int spl_board_init_f(void)
 {
 	int ret;
@@ -90,6 +140,9 @@ int spl_board_init_f(void)
 u32 spl_boot_device(void)
 {
 	u32 (*get_boot_source)(void) = (void *)CV181X_ROM_GET_BOOT_SOURCE;
+
+	if (duo256m_ram_boot())
+		return BOOT_DEVICE_RAM;
 
 	return get_boot_source() == CV181X_ROM_BOOT_SD ?
 		BOOT_DEVICE_BOARD : BOOT_DEVICE_NONE;
