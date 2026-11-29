@@ -517,7 +517,11 @@ static int spl_fit_append_fdt(struct spl_image_info *spl_image,
 		if (ret < 0)
 			return ret;
 
-		spl_image->fdt_addr = phys_to_virt(image_info.load_addr);
+		if (IS_ENABLED(CONFIG_SPL_MIPS_LOONGSON_DTB))
+			spl_image->fdt_addr = map_sysmem(image_info.load_addr,
+							image_info.size);
+		else
+			spl_image->fdt_addr = phys_to_virt(image_info.load_addr);
 	}
 
 	if (CONFIG_IS_ENABLED(FIT_IMAGE_TINY))

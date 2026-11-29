@@ -206,6 +206,13 @@ source "arch/mips/mach-octeon/Kconfig"
 
 if MIPS
 
+config SPL_MIPS_LOONGSON_DTB
+	bool "Use the Loongson64 DTB boot ABI in Falcon mode"
+	depends on 64BIT && SPL_LOAD_FIT
+	help
+	  Pass the FIT device tree in a2 when jumping to a Loongson64
+	  Linux kernel. The DT must describe the trained memory and clocks.
+
 choice
 	prompt "CPU selection"
 	default CPU_MIPS32_R2
