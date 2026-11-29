@@ -20,6 +20,10 @@
 # define STATUS_SET	ST0_KX
 #endif
 
+#if defined(CONFIG_TARGET_LEMOTE_A1901) && defined(CONFIG_XPL_BUILD)
+#define A1901_SPL
+#endif
+
 	.set noreorder
 
 	.macro init_wr sel
@@ -76,7 +80,11 @@ ENTRY(_start)
 	 * like Octeon might patch the final U-Boot binary at this location
 	 * with additional boot headers.
 	 */
+#ifdef A1901_SPL
+	b	a1901_reset
+#else
 	b	reset
+#endif
 	 nop
 
 #if defined(CONFIG_MIPS_INSERT_BOOT_CONFIG)
@@ -124,6 +132,16 @@ ENTRY(_start)
 #endif
 
 reset:
+#ifdef A1901_SPL
+	/* RAM entry supplies the usable size. Reset also supplies the DIMM sum. */
+	.globl a1901_after_dram
+a1901_after_dram:
+	move	a1, a0
+	.globl a1901_after_dimm_probe
+a1901_after_dimm_probe:
+	move	s2, a1
+	move	s8, a0			# preserve DDR size until stack setup
+#endif
 	mtc0	zero, CP0_COUNT	# clear cp0 count for most accurate boot timing
 #if __mips_isa_rev >= 6
 	mfc0	t0, CP0_CONFIG, 5
@@ -197,7 +215,7 @@ wr_done:
 	/* Clear timer interrupt (CP0_COUNT cleared on branch to 'reset') */
 	mtc0	zero, CP0_COMPARE
 
-#ifdef CONFIG_MIPS_CACHE_DISABLE
+#if defined(CONFIG_MIPS_CACHE_DISABLE) && !defined(CONFIG_TARGET_LEMOTE_A1901)
 	/* Disable caches */
 	PTR_LA	t9, mips_cache_disable
 	jalr	t9
@@ -243,7 +261,7 @@ wr_done:
 	 nop
 #endif
 
-#ifdef CONFIG_MIPS_CACHE_SETUP
+#if defined(CONFIG_MIPS_CACHE_SETUP) && !defined(CONFIG_TARGET_LEMOTE_A1901)
 	/* Initialize caches... */
 	PTR_LA	t9, mips_cache_reset
 	jalr	t9
@@ -260,6 +278,10 @@ wr_done:
 #endif
 
 #ifndef CONFIG_MIPS_INIT_STACK_IN_SRAM
+
+# ifdef A1901_SPL
+	move	s1, s8			# setup_stack_gd sets the frame pointer
+# endif
 	/* Set up initial stack and global data */
 	setup_stack_gd
 
@@ -271,8 +293,14 @@ wr_done:
 # endif
 #endif
 
+#ifdef A1901_SPL
+	move	a0, s1			# a0 <-- usable DDR size
+	move	a1, s2			# a1 <-- installed DDR size for HT
+	PTR_LA	t9, a1901_spl_init
+#else
 	move	a0, zero		# a0 <-- boot_flags = 0
 	PTR_LA	t9, board_init_f
+#endif
 
 	jr	t9
 	 move	ra, zero
