@@ -1055,7 +1055,6 @@ int bootflow_cmdline_set_arg(struct bootflow *bflow, const char *set_arg,
 			     const char *new_val, bool set_env)
 {
 	char buf[2048];
-	char *cmd = NULL;
 	int ret;
 
 	ret = cmdline_set_arg(buf, sizeof(buf), bflow->cmdline, set_arg,
@@ -1063,20 +1062,11 @@ int bootflow_cmdline_set_arg(struct bootflow *bflow, const char *set_arg,
 	if (ret < 0)
 		return ret;
 
-	ret = bootflow_cmdline_set(bflow, buf);
-	if (*buf) {
-		cmd = strdup(buf);
-		if (!cmd)
-			return -ENOMEM;
-	}
-	free(bflow->cmdline);
-	bflow->cmdline = cmd;
-
-	if (set_env) {
-		ret = env_set("bootargs", bflow->cmdline);
-		if (ret)
-			return ret;
-	}
+	ret = bootflow_cmdline_set(bflow, *buf ? buf : NULL);
+	if (ret)
+		return ret;
+	if (set_env)
+		return env_set("bootargs", bflow->cmdline);
 
 	return 0;
 }
