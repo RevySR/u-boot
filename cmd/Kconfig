@@ -395,6 +395,14 @@ config BOOTM_ELF
 	help
 	  Support booting ELF images via the bootm command.
 
+config CMD_BOOTMIPS
+	bool "bootmips"
+	depends on MIPS && 64BIT && SYS_LITTLE_ENDIAN && CMD_BOOTM && LMB
+	select SUPPORT_RAW_INITRD
+	help
+	  Boot a MIPS64EL Linux zboot ELF image from RAM with an external
+	  initramfs and device tree via the standard Linux boot preparation.
+
 config CMD_BOOTZ
 	bool "bootz"
 	depends on LMB
