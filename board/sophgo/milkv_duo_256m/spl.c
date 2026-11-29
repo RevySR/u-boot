@@ -135,10 +135,10 @@ static void duo256m_init_clocks(void)
 {
 	/*
 	 * BootROM configures the MPLL to 1 GHz and leaves C906 in bypass.
-	 * Select divide-by-two without reprogramming the PLL or its supply.
+	 * Select a 1:1 CPU divider without reprogramming the PLL or its supply.
 	 */
 	if (readl(SG2002_CLK_BASE + SG2002_CLK_MPLL) == 0x05508101) {
-		writel(0x00020309, SG2002_CLK_BASE + SG2002_CLK_C906);
+		writel(0x00010309, SG2002_CLK_BASE + SG2002_CLK_C906);
 		setbits_le32(SG2002_CLK_BASE + SG2002_CLK_SELECT, BIT(23));
 		clrbits_le32(SG2002_CLK_BASE + SG2002_CLK_BYPASS1, BIT(6));
 	}
