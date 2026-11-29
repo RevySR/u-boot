@@ -13,8 +13,11 @@
 #include <asm/addrspace.h>
 #include <asm/global_data.h>
 #include <asm/io.h>
+#include <asm/loongson-lefi.h>
 
 DECLARE_GLOBAL_DATA_PTR;
+
+static struct loongson_lefi_args lefi_args;
 
 #define	LINUX_MAX_ENVS		256
 #define	LINUX_MAX_ARGS		256
@@ -223,6 +226,9 @@ int arch_fixup_fdt(void *blob)
 	u64 mem_start = virt_to_phys((void *)gd->ram_base);
 	u64 mem_size = gd->ram_size;
 
+	/* SPL described both Loongson DDR windows. U-Boot uses the low bank. */
+	if (IS_ENABLED(CONFIG_TARGET_LEMOTE_A1901))
+		return 0;
 	return fdt_fixup_memory_banks(blob, &mem_start, &mem_size, 1);
 }
 #endif
@@ -244,6 +250,9 @@ static int boot_prep_linux(struct bootm_headers *images)
 			return ret;
 		return boot_setup_fdt(images);
 	}
+	if (IS_ENABLED(CONFIG_TARGET_LEMOTE_A1901) && !IS_ENABLED(CONFIG_XPL_BUILD))
+		return a1901_prepare_lefi(images->initrd_start, images->initrd_end,
+					  &lefi_args);
 
 	if (CONFIG_IS_ENABLED(MIPS_BOOT_CMDLINE_LEGACY)) {
 		linux_cmdline_legacy(images);
@@ -276,8 +285,12 @@ static void boot_jump_linux(struct bootm_headers *images)
 	if (CONFIG_IS_ENABLED(RESTORE_EXCEPTION_VECTOR_BASE))
 		trap_restore();
 
-	if (images->ft_len)
+	if (images->ft_len && IS_ENABLED(CONFIG_TARGET_LEMOTE_A1901))
+		kernel(0, 0, (ulong)images->ft_addr, 0);
+	else if (images->ft_len)
 		kernel(-2, (ulong)images->ft_addr, 0, 0);
+	else if (IS_ENABLED(CONFIG_TARGET_LEMOTE_A1901) && !IS_ENABLED(CONFIG_XPL_BUILD))
+		kernel(lefi_args.argc, lefi_args.argv, lefi_args.params, 0);
 	else
 		kernel(linux_argc, (ulong)linux_argv, (ulong)linux_env,
 			linux_extra);
