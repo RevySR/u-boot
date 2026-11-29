@@ -1394,6 +1394,10 @@ define deprecated
 
 endef
 
+ifdef CONFIG_TARGET_MILKV_DUO_256M
+include $(srctree)/board/sophgo/milkv_duo_256m/opensbi.mk
+endif
+
 # Timestamp file to make sure that binman always runs
 .binman_stamp: $(INPUTS-y) FORCE
 ifeq ($(CONFIG_BINMAN),y)

@@ -17,52 +17,31 @@ The support for following drivers are already enabled:
 
 Building
 ~~~~~~~~
-1. Add the RISC-V toolchain to your PATH.
-2. Setup ARCH & cross compilation environment variable:
+Put the RISC-V cross compiler on your PATH. Place an OpenSBI source tree
+next to the U-Boot source tree with the directory name ``opensbi``.
+From the U-Boot directory, run:
 
 .. code-block:: console
 
-   export CROSS_COMPILE=<riscv64 toolchain prefix>
-   cd <U-Boot-dir>
+   export CROSS_COMPILE=riscv64-linux-gnu-
    make milkv_duo_256m_defconfig
-   make
+   make -j8
 
-This will generate u-boot.bin
+The build compiles OpenSBI FW_DYNAMIC and generates ``fip.bin``. Binman
+packs the native SPL, OpenSBI, U-Boot proper, and the board device tree.
+The build also supports ``O=<output-directory>``. In that case, use the same
+output directory for both commands and find ``fip.bin`` there.
+
+Set ``OPENSBI_SRC`` to use an OpenSBI source tree at another location.
+Set ``OPENSBI`` to the absolute path of a prebuilt FW_DYNAMIC binary to
+use it instead. The binary must load at ``0x80000000`` and use the device
+tree from SPL. For JTAG boot, use UART output with semihosting disabled.
 
 Booting
 ~~~~~~~
-Currently, we rely on vendor FSBL (First Stage Boot Loader) to initialize the
-clock and load OpenSBI and the u-boot image, then bootup from it.
-
-To run u-boot.bin on top of FSBL, follow these steps:
-
-1. Generate a compatible u-boot.bin using U-Boot with the Milk-V Duo 256M
-   default configuration.
-
-2. Use mainline OpenSBI with a newer version than 1.5 to generate fw_dynamic.
-   Use FDT_FW_PATH to point to sg2002-milkv-duo256m.dtb device tree file while
-   compiling fw_dynamic. Example:
-
-.. code-block:: console
-
-   cd open-sbi
-   PLATFORM=generic FW_FDT_PATH=../u-boot/dts/upstream/src/riscv/sophgo/sg2002-milkv-duo256m.dtb make
-
-This will generate build/platform/generic/firmware/fw_dynamic.bin.
-
-3. Use the vendor-provided tool [1] to create a unified fip.bin file containing
-   FSBL, OpenSBI, and U-Boot.
-   Note that you will have to use the file cv181x.bin as the FSBL.
-
-4. Place the generated fip.bin file into the FAT partition of the SD card.
-
-5. Insert the SD card into the board and power it on.
-
-The board will automatically execute the FSBL from the fip.bin file.
-Subsequently, it will transition to OpenSBI, and finally, OpenSBI will invoke
-U-Boot.
-
-[1]: https://github.com/sophgo/fiptool
+Copy ``fip.bin`` to the FAT partition of the microSD card. Insert the
+card and power on the board. The BootROM loads SPL, which starts
+OpenSBI and U-Boot proper.
 
 Sample boot log from Milk-V 256M Duo board
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
