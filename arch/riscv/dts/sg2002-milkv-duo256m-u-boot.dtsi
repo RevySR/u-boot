@@ -15,6 +15,14 @@
 	status = "okay";
 };
 
+#ifdef CONFIG_SPL
+&uart0 {
+	bootph-pre-ram;
+	/* BootROM's 25 MHz UART clock remains active in SPL. */
+	clock-frequency = <25000000>;
+};
+#endif
+
 #if defined(CONFIG_BINMAN) && defined(CONFIG_SPL)
 #include <config.h>
 #include "sg2002-milkv-duo256m-binman.dtsi"
