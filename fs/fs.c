@@ -31,6 +31,7 @@
 #include <efi_loader.h>
 #include <squashfs.h>
 #include <erofs.h>
+#include <iso9660.h>
 #include <exfat.h>
 #include <9pfs.h>
 
@@ -350,6 +351,28 @@ static struct fstype_info fstypes[] = {
 		.close = sqfs_close,
 		.closedir = sqfs_closedir,
 		.exists = sqfs_exists,
+		.uuid = fs_uuid_unsupported,
+		.write = fs_write_unsupported,
+		.ln = fs_ln_unsupported,
+		.unlink = fs_unlink_unsupported,
+		.mkdir = fs_mkdir_unsupported,
+		.rename = fs_rename_unsupported,
+	},
+#endif
+#if CONFIG_IS_ENABLED(FS_ISO9660)
+	{
+		.fstype = FS_TYPE_ISO9660,
+		.name = "iso9660",
+		.null_dev_desc_ok = false,
+		.probe = iso9660_probe,
+		.opendir = iso9660_opendir,
+		.readdir = iso9660_readdir,
+		.ls = fs_ls_generic,
+		.read = iso9660_read,
+		.size = iso9660_size,
+		.close = iso9660_close,
+		.closedir = iso9660_closedir,
+		.exists = iso9660_exists,
 		.uuid = fs_uuid_unsupported,
 		.write = fs_write_unsupported,
 		.ln = fs_ln_unsupported,

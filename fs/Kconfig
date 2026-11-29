@@ -26,6 +26,8 @@ source "fs/squashfs/Kconfig"
 
 source "fs/erofs/Kconfig"
 
+source "fs/iso9660/Kconfig"
+
 source "fs/9p/Kconfig"
 
 endmenu

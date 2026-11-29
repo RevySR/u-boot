@@ -1,0 +1,7 @@
+config FS_ISO9660
+	bool "Read ISO 9660 installation media"
+	depends on BLK
+	help
+	  Read directories and regular single-extent files from an ISO 9660
+	  primary volume with 2048-byte logical blocks. In-record Rock Ridge
+	  alternate names are supported.
