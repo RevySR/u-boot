@@ -232,8 +232,13 @@ static int do_bootflow_scan(struct cmd_tbl *cmdtp, int flag, int argc,
 		}
 		if (list)
 			show_bootflow(i, &bflow, errors);
-		if (!menu && boot && !bflow.err)
-			bootflow_run_boot(&iter, &bflow);
+		if (!menu && boot && !bflow.err) {
+			struct bootflow *stored;
+
+			/* The method may replace allocations owned by this flow. */
+			stored = alist_getw(&std->bootflows, ret, struct bootflow);
+			bootflow_run_boot(&iter, stored);
+		}
 	}
 	bootflow_iter_uninit(&iter);
 	if (list)
