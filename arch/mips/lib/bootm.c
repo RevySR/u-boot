@@ -235,24 +235,27 @@ static int boot_setup_fdt(struct bootm_headers *images)
 	return image_setup_libfdt(images, images->ft_addr, true);
 }
 
-static void boot_prep_linux(struct bootm_headers *images)
+static int boot_prep_linux(struct bootm_headers *images)
 {
 	if (CONFIG_IS_ENABLED(MIPS_BOOT_FDT) && images->ft_len) {
-		boot_reloc_fdt(images);
-		boot_setup_fdt(images);
-	} else {
-		if (CONFIG_IS_ENABLED(MIPS_BOOT_CMDLINE_LEGACY)) {
-			linux_cmdline_legacy(images);
+		int ret = boot_reloc_fdt(images);
 
-			if (!CONFIG_IS_ENABLED(MIPS_BOOT_ENV_LEGACY))
-				linux_cmdline_append(images);
-
-			linux_cmdline_dump();
-		}
-
-		if (CONFIG_IS_ENABLED(MIPS_BOOT_ENV_LEGACY))
-			linux_env_legacy(images);
+		if (ret)
+			return ret;
+		return boot_setup_fdt(images);
 	}
+
+	if (CONFIG_IS_ENABLED(MIPS_BOOT_CMDLINE_LEGACY)) {
+		linux_cmdline_legacy(images);
+
+		if (!CONFIG_IS_ENABLED(MIPS_BOOT_ENV_LEGACY))
+			linux_cmdline_append(images);
+
+		linux_cmdline_dump();
+	}
+	if (CONFIG_IS_ENABLED(MIPS_BOOT_ENV_LEGACY))
+		linux_env_legacy(images);
+	return 0;
 }
 
 static void boot_jump_linux(struct bootm_headers *images)
@@ -296,10 +299,8 @@ int do_bootm_linux(int flag, struct bootm_info *bmi)
 	if (flag & BOOTM_STATE_OS_CMDLINE)
 		return 0;
 
-	if (flag & BOOTM_STATE_OS_PREP) {
-		boot_prep_linux(images);
-		return 0;
-	}
+	if (flag & BOOTM_STATE_OS_PREP)
+		return boot_prep_linux(images);
 
 	if (flag & (BOOTM_STATE_OS_GO | BOOTM_STATE_OS_FAKE_GO)) {
 		boot_jump_linux(images);
