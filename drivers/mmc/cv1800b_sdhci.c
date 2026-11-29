@@ -129,6 +129,13 @@ static int cv1800b_sdhci_probe(struct udevice *dev)
 	if (ret)
 		return ret;
 
+	/*
+	 * The SG2002 Duo SD path stalls on large multiblock requests.
+	 * Limit each command to 1 MiB, the validated transfer size.
+	 */
+	if (device_is_compatible(dev, "sophgo,sg2002-dwcmshc"))
+		plat->cfg.b_max = min(plat->cfg.b_max, 2048U);
+
 	ret = sdhci_probe(dev);
 	if (ret)
 		return ret;
