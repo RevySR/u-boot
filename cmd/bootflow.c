@@ -91,6 +91,20 @@ static void show_footer(int count, int num_valid)
 	       num_valid);
 }
 
+static int select_bootflow(struct bootstd_priv *std, struct bootflow *bflow)
+{
+	struct bootflow *prev = std->cur_bootflow;
+
+	/* Copy the new selection to the environment without editing either flow. */
+	std->cur_bootflow = NULL;
+	if (IS_ENABLED(CONFIG_BOOTSTD_FULL) && env_set("bootargs", bflow->cmdline)) {
+		std->cur_bootflow = prev;
+		return -EINVAL;
+	}
+	std->cur_bootflow = bflow;
+	return 0;
+}
+
 /**
  * bootflow_handle_menu() - Handle running the menu and updating cur bootflow
  *
@@ -134,8 +148,9 @@ __maybe_unused static int bootflow_handle_menu(struct bootstd_priv *std,
 		bflow = alist_getw(&std->bootflows, seq, struct bootflow);
 		printf("Selected: %s\n", bflow->os_name ? bflow->os_name :
 		       bflow->name);
-		std->cur_bootflow = bflow;
-		*bflowp = bflow;
+		ret = select_bootflow(std, bflow);
+		if (!ret)
+			*bflowp = bflow;
 	}
 	expo_destroy(exp);
 	if (ret)
@@ -369,12 +384,9 @@ static int do_bootflow_select(struct cmd_tbl *cmdtp, int flag, int argc,
 		printf("(err=%d)\n", ret);
 		return CMD_RET_FAILURE;
 	}
-	std->cur_bootflow = found;
-	if (IS_ENABLED(CONFIG_BOOTSTD_FULL)) {
-		if (env_set("bootargs", found->cmdline)) {
-			printf("Cannot set bootargs\n");
-			return CMD_RET_FAILURE;
-		}
+	if (select_bootflow(std, found)) {
+		printf("Cannot set bootargs\n");
+		return CMD_RET_FAILURE;
 	}
 
 	return 0;
