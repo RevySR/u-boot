@@ -101,8 +101,7 @@ static int nvme_setup_prps(struct nvme_dev *dev, u64 *prp2,
 			printf("Error: malloc prp_pool fail\n");
 			return -ENOMEM;
 		}
-		dev->prp_pool_dma = dev_phys_to_bus(dev->udev,
-						    (uintptr_t)dev->prp_pool);
+		dev->prp_pool_dma = dev_phys_to_bus(dev->udev, virt_to_phys(dev->prp_pool));
 		dev->prp_entry_num = num_pages * (prps_per_page - 1) + 1;
 	}
 
@@ -111,7 +110,7 @@ static int nvme_setup_prps(struct nvme_dev *dev, u64 *prp2,
 	while (nprps) {
 		if ((i == (prps_per_page - 1)) && nprps > 1) {
 			dma_addr_t prp_pool_dma =
-			    dev_phys_to_bus(dev->udev, (uintptr_t)prp_pool);
+			    dev_phys_to_bus(dev->udev, virt_to_phys(prp_pool));
 			*(prp_pool + i) = cpu_to_le64(prp_pool_dma +
 								page_size);
 			i = 0;
@@ -262,15 +261,13 @@ static struct nvme_queue *nvme_alloc_queue(struct nvme_dev *dev,
 	nvmeq->cqes = (void *)memalign(4096, NVME_CQ_ALLOCATION);
 	if (!nvmeq->cqes)
 		goto free_nvmeq;
-	nvmeq->cq_dma_addr = dev_phys_to_bus(dev->udev,
-					     (uintptr_t)nvmeq->cqes);
+	nvmeq->cq_dma_addr = dev_phys_to_bus(dev->udev, virt_to_phys(nvmeq->cqes));
 	memset((void *)nvmeq->cqes, 0, NVME_CQ_SIZE(depth));
 
 	nvmeq->sq_cmds = (void *)memalign(4096, NVME_SQ_SIZE(depth));
 	if (!nvmeq->sq_cmds)
 		goto free_queue;
-	nvmeq->sq_dma_addr = dev_phys_to_bus(dev->udev,
-					     (uintptr_t)nvmeq->sq_cmds);
+	nvmeq->sq_dma_addr = dev_phys_to_bus(dev->udev, virt_to_phys(nvmeq->sq_cmds));
 	memset((void *)nvmeq->sq_cmds, 0, NVME_SQ_SIZE(depth));
 
 	nvmeq->dev = dev;
@@ -472,11 +469,11 @@ static int nvme_alloc_sq(struct nvme_dev *dev, u16 qid,
 }
 
 int nvme_identify(struct nvme_dev *dev, unsigned nsid,
-		  unsigned cns, dma_addr_t cpu_addr)
+		  unsigned cns, uintptr_t cpu_addr)
 {
 	struct nvme_command c;
 	u32 page_size = dev->page_size;
-	dma_addr_t dma_addr = dev_phys_to_bus(dev->udev, cpu_addr);
+	dma_addr_t dma_addr = dev_phys_to_bus(dev->udev, virt_to_phys((void *)cpu_addr));
 	int offset = dma_addr & (page_size - 1);
 	int length = sizeof(struct nvme_id_ctrl);
 	int ret;
@@ -508,10 +505,10 @@ int nvme_identify(struct nvme_dev *dev, unsigned nsid,
 }
 
 int nvme_set_features(struct nvme_dev *dev, unsigned fid, unsigned dword11,
-		      dma_addr_t cpu_addr, u32 *result)
+		      uintptr_t cpu_addr, u32 *result)
 {
 	struct nvme_command c;
-	dma_addr_t dma_addr = dev_phys_to_bus(dev->udev, cpu_addr);
+	dma_addr_t dma_addr = cpu_addr ? dev_phys_to_bus(dev->udev, virt_to_phys((void *)cpu_addr)) : 0;
 
 	memset(&c, 0, sizeof(c));
 	c.features.opcode = nvme_admin_set_features;
@@ -626,7 +623,7 @@ static int nvme_get_info_from_identify(struct nvme_dev *dev)
 	if (!ctrl)
 		return -ENOMEM;
 
-	ret = nvme_identify(dev, 0, 1, (dma_addr_t)(long)ctrl);
+	ret = nvme_identify(dev, 0, 1, (uintptr_t)ctrl);
 	if (ret) {
 		free(ctrl);
 		return -EIO;
@@ -716,7 +713,7 @@ static int nvme_blk_probe(struct udevice *udev)
 	ns->dev = ndev;
 	/* extract the namespace id from the block device name */
 	ns->ns_id = trailing_strtol(udev->name);
-	if (nvme_identify(ndev, ns->ns_id, 0, (dma_addr_t)(long)id)) {
+	if (nvme_identify(ndev, ns->ns_id, 0, (uintptr_t)id)) {
 		free(id);
 		return -EIO;
 	}
@@ -744,13 +741,13 @@ static ulong nvme_blk_rw(struct udevice *udev, lbaint_t blknr,
 {
 	struct nvme_ns *ns = dev_get_priv(udev);
 	struct nvme_dev *dev = ns->dev;
-	struct nvme_command c;
+	struct nvme_command c = {};
 	struct blk_desc *desc = dev_get_uclass_plat(udev);
 	int status;
 	u64 prp2;
 	u64 total_len = blkcnt << desc->log2blksz;
 	u64 temp_len = total_len;
-	uintptr_t dma_addr = dev_phys_to_bus(udev, (uintptr_t)buffer);
+	uintptr_t dma_addr = dev_phys_to_bus(udev, virt_to_phys(buffer));
 
 	u64 slba = blknr;
 	u16 lbas = 1 << (dev->max_transfer_shift - ns->lba_shift);
@@ -866,7 +863,7 @@ int nvme_init(struct udevice *udev)
 		goto free_queue;
 	}
 
-	ndev->prp_pool_dma = dev_phys_to_bus(udev, (uintptr_t)ndev->prp_pool);
+	ndev->prp_pool_dma = dev_phys_to_bus(udev, virt_to_phys(ndev->prp_pool));
 	ndev->prp_entry_num = MAX_PRP_POOL >> 3;
 
 	ret = nvme_setup_io_queues(ndev);
@@ -890,7 +887,7 @@ int nvme_init(struct udevice *udev)
 		char name[20];
 
 		memset(id, 0, sizeof(*id));
-		if (nvme_identify(ndev, i, 0, (dma_addr_t)(long)id)) {
+		if (nvme_identify(ndev, i, 0, (uintptr_t)id)) {
 			ret = -EIO;
 			goto free_id;
 		}
