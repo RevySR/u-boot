@@ -1,0 +1,68 @@
+name: A1901 U-Boot
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  firmware:
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 60
+    steps:
+      - name: Install the MIPS64EL cross toolchain and build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl git build-essential bc bison flex xz-utils \
+            gcc-mips64el-linux-gnuabi64 binutils-mips64el-linux-gnuabi64 \
+            libssl-dev libelf-dev device-tree-compiler u-boot-tools \
+            python3-libfdt python3-pyelftools python3-packaging python3-yaml python3-setuptools \
+            python3-dev swig libgnutls28-dev uuid-dev efitools e2fsprogs \
+            python3-venv libsdl2-dev qemu-utils fdisk dosfstools mtools \
+            cgpt vboot-kernel-utils xxd
+
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Test Standard Boot and Linux menus in sandbox
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          python3 -m venv --system-site-packages "$RUNNER_TEMP/bootstd-venv"
+          py="$RUNNER_TEMP/bootstd-venv/bin/python"
+          "$py" -m pip install -r test/py/requirements.txt
+          make O="$GITHUB_WORKSPACE/sandbox" sandbox_defconfig
+          make O="$GITHUB_WORKSPACE/sandbox" -j"$(nproc)" u-boot u-boot.sym dtbs
+          "$py" -m pytest test/py/tests/test_ut.py test/py/tests/test_linux_menu.py \
+            --bd sandbox --build-dir "$GITHUB_WORKSPACE/sandbox" \
+            -k 'test_ut_dm_init or bootstd or linux_menu' --tb=short -q
+
+      - name: Build and verify the native SPI NOR image
+        env:
+          ARCH: mips
+          CROSS_COMPILE: mips64el-linux-gnuabi64-
+          PYTHON3: /usr/bin/python3
+        run: |
+          make O="$GITHUB_WORKSPACE/build" lemote_a1901_uboot_defconfig
+          make O="$GITHUB_WORKSPACE/build" -j"$(nproc)"
+          cd build
+          test "$(stat -c %s a1901-uboot-spi.bin)" -eq 8388608
+          cmp -n "$(stat -c %s spl/u-boot-spl.bin)" spl/u-boot-spl.bin a1901-uboot-spi.bin
+          cmp -i 0:4194304 -n "$(stat -c %s a1901-uboot.itb)" a1901-uboot.itb a1901-uboot-spi.bin
+          sha256sum a1901-uboot-spi.bin a1901-uboot.itb > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: a1901-uboot-${{ github.sha }}
+          path: |
+            build/a1901-uboot-spi.bin
+            build/a1901-uboot.itb
+            build/SHA256SUMS
+          if-no-files-found: error
