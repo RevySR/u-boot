@@ -9,6 +9,7 @@
 #include <lmb.h>
 #include <mapmem.h>
 #include <asm/io.h>
+#include <asm/bootmips.h>
 #include <linux/errno.h>
 #include <limits.h>
 
@@ -51,19 +52,19 @@ static int zboot_segment(const void *buf, size_t size, Elf64_Phdr *load,
 	return found ? 0 : -ENOEXEC;
 }
 
-static int do_bootmips(struct cmd_tbl *cmdtp, int flag, int argc,
-		       char *const argv[])
+int mips_boot_elf(ulong addr, ulong size, const char *ramdisk, const char *handoff)
 {
+	char image_addr[sizeof(ulong) * 2 + 1];
 	struct bootm_info bmi;
 	Elf64_Phdr load = {};
 	phys_addr_t dest;
-	ulong addr, size, entry, iflag;
+	ulong entry, iflag;
 	void *buf, *out;
 	int ret;
 
-	if (argc != 5 || strict_strtoul(argv[1], 16, &addr) ||
-	    strict_strtoul(argv[2], 16, &size) || !size || size > ULONG_MAX - addr)
-		return CMD_RET_USAGE;
+	if (!size || size > ULONG_MAX - addr)
+		return -EINVAL;
+	snprintf(image_addr, sizeof(image_addr), "%lx", addr);
 	buf = map_sysmem(addr, size);
 	ret = zboot_segment(buf, size, &load, &entry);
 	if (ret) {
@@ -72,10 +73,10 @@ static int do_bootmips(struct cmd_tbl *cmdtp, int flag, int argc,
 	}
 
 	bootm_init(&bmi);
-	bmi.addr_img = argv[1];
-	bmi.conf_ramdisk = argv[3];
-	if (!IS_ENABLED(CONFIG_TARGET_LEMOTE_A1901) || strcmp(argv[4], "lefi"))
-		bmi.conf_fdt = argv[4];
+	bmi.addr_img = image_addr;
+	bmi.conf_ramdisk = ramdisk;
+	if (!IS_ENABLED(CONFIG_TARGET_LEMOTE_A1901) || strcmp(handoff, "lefi"))
+		bmi.conf_fdt = handoff;
 	bmi.cmd_name = "bootmips";
 	ret = bootm_run_states(&bmi, BOOTM_STATE_START);
 	if (ret)
@@ -114,7 +115,19 @@ release:
 	lmb_free(dest, load.p_memsz, LMB_NOOVERWRITE);
 unmap:
 	unmap_sysmem(buf);
-	return ret ? CMD_RET_FAILURE : CMD_RET_SUCCESS;
+	return ret;
+}
+
+static int do_bootmips(struct cmd_tbl *cmdtp, int flag, int argc,
+		       char *const argv[])
+{
+	ulong addr, size;
+
+	if (argc != 5 || strict_strtoul(argv[1], 16, &addr) ||
+	    strict_strtoul(argv[2], 16, &size) || !size || size > ULONG_MAX - addr)
+		return CMD_RET_USAGE;
+	return mips_boot_elf(addr, size, argv[3], argv[4]) ?
+		CMD_RET_FAILURE : CMD_RET_SUCCESS;
 }
 
 U_BOOT_CMD(bootmips, 5, 0, do_bootmips,
