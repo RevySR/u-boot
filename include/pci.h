@@ -901,6 +901,14 @@ struct dm_pci_ops {
 	 */
 	int (*write_config)(struct udevice *bus, pci_dev_t bdf, uint offset,
 			    ulong value, enum pci_size_t size);
+
+	/**
+	 * skip_autoconfig() - Preserve firmware configuration for a function
+	 *
+	 * @dev: Enumerated child of this bus
+	 * Return: true to skip BAR sizing and command-register updates
+	 */
+	bool (*skip_autoconfig)(const struct udevice *dev);
 };
 
 /* Get access to a PCI bus' operations */

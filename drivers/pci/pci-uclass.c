@@ -552,6 +552,7 @@ static void set_vga_bridge_bits(struct udevice *dev)
 int pci_auto_config_devices(struct udevice *bus)
 {
 	struct pci_controller *hose = dev_get_uclass_priv(bus);
+	const struct dm_pci_ops *ops = pci_get_ops(bus);
 	struct pci_child_plat *pplat;
 	unsigned int sub_bus;
 	struct udevice *dev;
@@ -568,6 +569,8 @@ int pci_auto_config_devices(struct udevice *bus)
 		debug("%s: device %s\n", __func__, dev->name);
 		if (dev_has_ofnode(dev) &&
 		    dev_read_bool(dev, "pci,no-autoconfig"))
+			continue;
+		if (ops && ops->skip_autoconfig && ops->skip_autoconfig(dev))
 			continue;
 		ret = dm_pciauto_config_device(dev);
 		if (ret < 0)
