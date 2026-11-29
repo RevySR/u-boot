@@ -83,10 +83,8 @@ int spl_board_init_f(void)
 		return ret;
 	}
 
-	printascii("Duo 256M DDR DFI entered normal mode\n");
-
-	/* PHY training must complete before the loader can access DRAM. */
-	return -ENOSYS;
+	printascii("Duo 256M DDR training and memory check passed\n");
+	return 0;
 }
 
 u32 spl_boot_device(void)

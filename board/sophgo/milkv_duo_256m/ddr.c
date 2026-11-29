@@ -5,6 +5,7 @@
 #include <linux/bitops.h>
 #include <linux/errno.h>
 #include <linux/kernel.h>
+#include <linux/sizes.h>
 
 #include "ddr.h"
 
@@ -543,6 +544,339 @@ static int ddr_phy_start(void)
 	return ddr_wait(DDR_CTRL_BASE + CTRL_STAT, CTRL_MODE, CTRL_MODE_NORMAL);
 }
 
+#define CTRL_MRCTRL0		0x10
+#define CTRL_MRCTRL1		0x14
+#define CTRL_MRSTAT		0x18
+#define CTRL_MR_BUSY		BIT(0)
+#define CTRL_MR_RANK0		BIT(4)
+#define CTRL_MR_ADDRESS		GENMASK(15, 12)
+#define CTRL_MR_START		BIT(31)
+#define CTRL_ZQCTL0		0x180
+#define CTRL_ZQ_DISABLE_AUTO	BIT(31)
+#define CTRL_PWRCTL		0x30
+#define CTRL_RFSHCTL3		0x60
+#define CTRL_NO_REFRESH		BIT(0)
+#define CTRL_DFIUPD0		0x1a0
+#define CTRL_DFITMG0		0x190
+#define CTRL_PORT_STATUS	0x3fc
+#define CTRL_PCTRL(port)	(0x490 + (port) * 0xb0)
+#define CTRL_MR01		0xdc
+#define CTRL_MR23		0xe0
+
+#define PHY_WR_LEVEL		0x180
+#define PHY_RD_GATE		0x184
+#define PHY_LEVEL_REQUEST	BIT(0)
+#define PHY_LEVEL_MPR		BIT(4)
+#define PHY_LEVEL_STATUS	0x3444
+#define PHY_WR_LEVEL_DONE	BIT(0)
+#define PHY_RD_GATE_DONE	BIT(1)
+#define PHY_RD_RESPONSE_DQ0	0x5c
+
+#define DDR_BIST_BASE		((void __iomem *)0x08010000UL)
+#define BIST_WRITE_LEVEL	0x40000a00
+#define BIST_READ_GATE		0x80003a00
+
+static int ddr_write_mr(u32 address, u16 value)
+{
+	u32 zq = readl(DDR_CTRL_BASE + CTRL_ZQCTL0);
+	u32 control = CTRL_MR_RANK0 | FIELD_PREP(CTRL_MR_ADDRESS, address);
+	int ret;
+
+	writel(zq | CTRL_ZQ_DISABLE_AUTO, DDR_CTRL_BASE + CTRL_ZQCTL0);
+	ret = ddr_wait(DDR_CTRL_BASE + CTRL_MRSTAT, CTRL_MR_BUSY, 0);
+	if (!ret) {
+		writel(control, DDR_CTRL_BASE + CTRL_MRCTRL0);
+		writel(value, DDR_CTRL_BASE + CTRL_MRCTRL1);
+		writel(control | CTRL_MR_START, DDR_CTRL_BASE + CTRL_MRCTRL0);
+		ret = ddr_wait(DDR_CTRL_BASE + CTRL_MRSTAT, CTRL_MR_BUSY, 0);
+	}
+	writel(zq, DDR_CTRL_BASE + CTRL_ZQCTL0);
+	return ret;
+}
+
+static void ddr_level_bist(const u32 *commands, unsigned int count)
+{
+	writel(0x00060006, DDR_BIST_BASE);
+	for (unsigned int i = 0; i < 6; i++)
+		writel(i < count ? commands[i] : 0, DDR_BIST_BASE + 0x40 + 4 * i);
+	writel(0, DDR_BIST_BASE + 0x10);
+	writel(0x000fffff, DDR_BIST_BASE + 0x14);
+	writel(4, DDR_BIST_BASE + 0x18);
+}
+
+static void ddr_training_clock_gating(bool enable)
+{
+	writel(enable ? 0x2c81 : 0x12f5, DDR_PHY_APB_BASE + 0x44);
+	if (enable)
+		clrsetbits_le32(DDR_CTRL_BASE + CTRL_DFITMG0, GENMASK(28, 24),
+				FIELD_PREP(GENMASK(28, 24), 6));
+	writel(enable ? 0x30033 : 0, DDR_PHY_BASE + 0xf4);
+	clrsetbits_le32(DDR_CTRL_BASE + CTRL_PWRCTL, BIT(9), enable ? BIT(9) : 0);
+	clrsetbits_le32(DDR_CTRL_BASE + 0x148, BIT(23) | BIT(31),
+			enable ? BIT(23) | BIT(31) : 0);
+}
+
+static int ddr_write_level(void)
+{
+	u16 mr1 = readl(DDR_CTRL_BASE + CTRL_MR01);
+	u16 training_mr1 = (mr1 & ~(BIT(9) | BIT(2))) | BIT(6);
+	int ret, restore;
+
+	/* The DDR3-1866 profile has write ODT disabled. */
+	ddr_level_bist((const u32[]){ BIST_WRITE_LEVEL }, 1);
+	ret = ddr_write_mr(1, training_mr1);
+	if (!ret)
+		ret = ddr_write_mr(1, training_mr1 | BIT(7));
+	if (!ret) {
+		clrsetbits_le32(DDR_PHY_BASE + PHY_WR_LEVEL, BIT(4), PHY_LEVEL_REQUEST);
+		ret = ddr_wait(DDR_PHY_BASE + PHY_LEVEL_STATUS,
+			       PHY_WR_LEVEL_DONE, PHY_WR_LEVEL_DONE);
+	}
+	writel(0x00040000, DDR_BIST_BASE);
+	clrbits_le32(DDR_CTRL_BASE + CTRL_RFSHCTL3, CTRL_NO_REFRESH);
+	restore = ddr_write_mr(1, mr1);
+	if (!restore)
+		restore = ddr_write_mr(2, readl(DDR_CTRL_BASE + CTRL_MR23) >> 16);
+
+	return ret ? ret : restore;
+}
+
+static int ddr_read_gate(void)
+{
+	bool mpr = readl(DDR_PHY_BASE + PHY_RD_GATE) & PHY_LEVEL_MPR;
+	u16 mr3 = readl(DDR_CTRL_BASE + CTRL_MR23) & ~BIT(2);
+	int ret = 0;
+	int restore = 0;
+
+	if (mpr) {
+		setbits_le32(DDR_CTRL_BASE + CTRL_RFSHCTL3, CTRL_NO_REFRESH);
+		ret = ddr_write_mr(3, mr3 | BIT(2));
+	}
+	if (!ret) {
+		ddr_level_bist((const u32[]){ BIST_READ_GATE }, 1);
+		setbits_le32(DDR_PHY_BASE + PHY_RD_GATE, PHY_LEVEL_REQUEST);
+		ret = ddr_wait(DDR_PHY_BASE + PHY_LEVEL_STATUS,
+			       PHY_RD_GATE_DONE, PHY_RD_GATE_DONE);
+	}
+	writel(0x00040000, DDR_BIST_BASE);
+	if (mpr) {
+		restore = ddr_write_mr(3, mr3);
+		clrbits_le32(DDR_CTRL_BASE + CTRL_RFSHCTL3, CTRL_NO_REFRESH);
+	}
+	return ret ? ret : restore;
+}
+
+static int ddr_run_level(int (*train)(void))
+{
+	u32 pwr = readl(DDR_CTRL_BASE + CTRL_PWRCTL);
+	u32 ports[3];
+	int ret;
+
+	for (unsigned int i = 0; i < ARRAY_SIZE(ports); i++) {
+		ports[i] = readl(DDR_CTRL_BASE + CTRL_PCTRL(i + 1));
+		writel(0, DDR_CTRL_BASE + CTRL_PCTRL(i + 1));
+	}
+	ret = ddr_wait(DDR_CTRL_BASE + CTRL_PORT_STATUS, ~0U, 0);
+	if (!ret) {
+		clrbits_le32(DDR_CTRL_BASE + CTRL_PWRCTL, BIT(5) | BIT(3) | BIT(1) | BIT(0));
+		ddr_training_clock_gating(false);
+		ret = train();
+		writel(pwr, DDR_CTRL_BASE + CTRL_PWRCTL);
+		ddr_training_clock_gating(true);
+	}
+	for (unsigned int i = 0; i < ARRAY_SIZE(ports); i++)
+		writel(ports[i], DDR_CTRL_BASE + CTRL_PCTRL(i + 1));
+
+	return ret;
+}
+
+/*
+ * Command queue settings from the SDK PHY training routines. Each command
+ * includes an operation, the end index in pattern SRAM and a pattern ID.
+ */
+#define BIST_WRITE		BIT(30)
+#define BIST_READ		BIT(31)
+#define BIST_LOOP		(BIT(31) | BIT(30) | BIT(0))
+#define BIST_PRBS_PATTERN	(5U << 9)
+#define BIST_SRAM_PATTERN	(6U << 9)
+#define BIST_MASK_PATTERN	(7U << 9)
+#define BIST_NIBBLE_PATTERN	(3U << 9)
+#define BIST_PRBS_END		(511U << 12)
+#define BIST_SRAM_END		(258U << 12)
+#define BIST_REPEAT		2U
+
+#define PHY_RD_LEVEL		0x188
+#define PHY_WR_DQ_LEVEL		0x18c
+#define PHY_WR_DQ_DONE		BIT(3)
+#define PHY_RD_LEVEL_DONE	BIT(2)
+#define PHY_WR_DQ_MODE		BIT(12)
+#define PHY_WR_DM_MODE		BIT(13)
+#define PHY_TRAIN_BIST		BIT(4)
+#define PHY_TRAIN_VREF		BIT(10)
+#define PHY_RD_VALID_DELAY	GENMASK(20, 16)
+
+static int ddr_ca_park(bool enable)
+{
+	int ret;
+
+	writel(1, DDR_PHY_BASE + 0x174);
+	ret = ddr_wait(DDR_PHY_BASE + 0x3030, GENMASK(9, 8), GENMASK(9, 8));
+	if (!ret) {
+		writel(enable ? 0x1b : 0, DDR_TOP_BASE);
+		writel(1, DDR_TOP_BASE + 4);
+		writel(0x01ffffcb, DDR_TOP_BASE + 8);
+		writel(0x3fffffff, DDR_TOP_BASE + 0xc);
+	}
+	writel(BIT(4), DDR_PHY_BASE + 0x174);
+	return ret;
+}
+
+static int ddr_write_data_level(void)
+{
+	static const u32 modes[] = {
+		PHY_WR_DQ_MODE | PHY_WR_DM_MODE, PHY_WR_DQ_MODE, PHY_WR_DM_MODE,
+	};
+	static const u32 data_commands[] = {
+		BIST_WRITE | BIST_PRBS_END | BIST_PRBS_PATTERN,
+		BIST_READ | BIST_PRBS_END | BIST_PRBS_PATTERN,
+		BIST_WRITE | BIST_SRAM_END | BIST_SRAM_PATTERN,
+		BIST_READ | BIST_SRAM_END | BIST_SRAM_PATTERN,
+	};
+	static const u32 mask_commands[] = {
+		BIST_WRITE | BIST_SRAM_END | BIST_NIBBLE_PATTERN,
+		BIST_WRITE | BIST_SRAM_END | BIST_MASK_PATTERN,
+		BIST_READ | BIST_SRAM_END | BIST_MASK_PATTERN,
+	};
+	int ret = 0;
+
+	for (unsigned int i = 0; i < ARRAY_SIZE(modes); i++) {
+		bool mask_only = modes[i] == PHY_WR_DM_MODE;
+		int cleanup;
+
+		ret = ddr_ca_park(true);
+		if (ret)
+			return ret;
+		clrsetbits_le32(DDR_PHY_BASE + 0xbc, PHY_WR_DQ_MODE | PHY_WR_DM_MODE,
+				modes[i]);
+		if (mask_only)
+			setbits_le32(DDR_CTRL_BASE + 0xc, BIT(7));
+		writel(0x0f05, DDR_BIST_BASE + 0x24);
+		if (mask_only)
+			ddr_level_bist(mask_commands, ARRAY_SIZE(mask_commands));
+		else
+			ddr_level_bist(data_commands, ARRAY_SIZE(data_commands));
+		clrsetbits_le32(DDR_PHY_BASE + PHY_WR_DQ_LEVEL, PHY_TRAIN_VREF,
+				PHY_LEVEL_REQUEST | PHY_TRAIN_BIST |
+				(mask_only ? 0 : PHY_TRAIN_VREF));
+		ret = ddr_wait(DDR_PHY_BASE + PHY_LEVEL_STATUS,
+			       PHY_WR_DQ_DONE, PHY_WR_DQ_DONE);
+		clrbits_le32(DDR_CTRL_BASE + 0xc, BIT(7));
+		writel(0x00040000, DDR_BIST_BASE);
+		cleanup = ddr_ca_park(false);
+		if (ret || cleanup)
+			return ret ? ret : cleanup;
+	}
+	return 0;
+}
+
+static int ddr_bist_check(void)
+{
+	int ret;
+
+	writel(0x00030003, DDR_BIST_BASE);
+	ret = ddr_wait(DDR_BIST_BASE + 0x80, BIT(2), BIT(2));
+	if (!ret && (readl(DDR_BIST_BASE + 0x80) & BIT(3)))
+		ret = -EIO;
+	writel(0x00050000, DDR_BIST_BASE);
+	return ret;
+}
+
+static int ddr_read_valid(void)
+{
+	static const u32 commands[] = {
+		BIST_WRITE | BIST_PRBS_END | BIST_PRBS_PATTERN,
+		BIST_READ | BIST_PRBS_END | BIST_PRBS_PATTERN,
+	};
+	u32 offset = readl(DDR_PHY_BASE + 0x94) & GENMASK(3, 0);
+	int tap, ret;
+
+	ddr_level_bist(commands, ARRAY_SIZE(commands));
+	for (tap = 9; tap >= 2; tap--) {
+		clrsetbits_le32(DDR_PHY_BASE + 0xb14, PHY_RD_VALID_DELAY,
+				FIELD_PREP(PHY_RD_VALID_DELAY, tap));
+		clrsetbits_le32(DDR_PHY_BASE + 0xb44, PHY_RD_VALID_DELAY,
+				FIELD_PREP(PHY_RD_VALID_DELAY, tap));
+		ret = ddr_bist_check();
+		if (ret == -ETIMEDOUT)
+			return ret;
+		if (ret == -EIO) {
+			tap += 1 + offset;
+			clrsetbits_le32(DDR_PHY_BASE + 0xb14, PHY_RD_VALID_DELAY,
+					FIELD_PREP(PHY_RD_VALID_DELAY, tap));
+			clrsetbits_le32(DDR_PHY_BASE + 0xb44, PHY_RD_VALID_DELAY,
+					FIELD_PREP(PHY_RD_VALID_DELAY, tap));
+			return ddr_bist_check();
+		}
+	}
+	return 0;
+}
+
+static int ddr_read_data_level(void)
+{
+	static const u32 commands[] = {
+		BIST_WRITE | BIST_PRBS_END | BIST_PRBS_PATTERN | BIST_REPEAT,
+		BIST_READ | BIST_PRBS_END | BIST_PRBS_PATTERN | BIST_REPEAT,
+		BIST_WRITE | BIST_SRAM_END | BIST_SRAM_PATTERN | BIST_REPEAT,
+		BIST_READ | BIST_SRAM_END | BIST_SRAM_PATTERN | BIST_REPEAT,
+		BIST_LOOP,
+	};
+	u32 initial = readl(DDR_PHY_BASE + 0x8c);
+	int ret, cleanup;
+
+	ret = ddr_ca_park(true);
+	if (ret)
+		return ret;
+	clrsetbits_le32(DDR_PHY_BASE + 0x80, GENMASK(22, 16) | GENMASK(30, 24),
+			0x1f200000);
+	clrsetbits_le32(DDR_PHY_BASE + 0x8c, GENMASK(7, 4) | GENMASK(3, 1), BIT(4));
+	writel(0x0f05, DDR_BIST_BASE + 0x24);
+	ddr_level_bist(commands, ARRAY_SIZE(commands));
+	setbits_le32(DDR_PHY_BASE + PHY_RD_LEVEL, PHY_LEVEL_REQUEST);
+	ret = ddr_wait(DDR_PHY_BASE + PHY_LEVEL_STATUS,
+		       PHY_RD_LEVEL_DONE, PHY_RD_LEVEL_DONE);
+	if (!ret && (initial & BIT(2))) {
+		setbits_le32(DDR_PHY_BASE + PHY_RD_LEVEL, PHY_LEVEL_REQUEST);
+		ret = ddr_wait(DDR_PHY_BASE + PHY_LEVEL_STATUS,
+			       PHY_RD_LEVEL_DONE, PHY_RD_LEVEL_DONE);
+	}
+	if (initial & BIT(2))
+		setbits_le32(DDR_PHY_BASE + 0x8c, BIT(2));
+	if (!ret)
+		ret = ddr_read_valid();
+	writel(0x00040000, DDR_BIST_BASE);
+	cleanup = ddr_ca_park(false);
+	return ret ? ret : cleanup;
+}
+
+static int ddr_check_ram(void)
+{
+	void __iomem *low = (void __iomem *)0x80000000UL;
+	void __iomem *high = low + SZ_128M;
+	const u32 first = 0x55aa55aa;
+	const u32 second = ~first;
+
+	writel(first, low);
+	writel(second, high);
+	if (readl(low) != first || readl(high) != second)
+		return -EIO;
+	writel(second, low);
+	writel(first, high);
+	if (readl(low) != second || readl(high) != first)
+		return -EIO;
+
+	return 0;
+}
+
 int duo256m_ddr_configure(void)
 {
 	u32 package = FIELD_GET(SG2002_PACKAGE_TYPE, readl(SG2002_PACKAGE_INFO));
@@ -570,5 +904,36 @@ int duo256m_ddr_configure(void)
 			  ARRAY_SIZE(ddr3_ny_2g_routing));
 	ddr_write_profile(DDR_PHY_BASE, ddr3_1866_tuning,
 			  ARRAY_SIZE(ddr3_1866_tuning));
-	return ddr_phy_start();
+	ret = ddr_phy_start();
+	if (ret)
+		return ret;
+
+	/* Prepare the controller for the SDK's low-speed training sequence. */
+	writel(0, DDR_CTRL_BASE + CTRL_PWRCTL);
+	writel(0xc0400018, DDR_CTRL_BASE + CTRL_DFIUPD0);
+	writel(0x00000fff, DDR_TOP_BASE + 0x14);
+	writel(0x00fe0000, DDR_PHY_BASE + PHY_RD_RESPONSE_DQ0);
+
+	ret = ddr_run_level(ddr_write_level);
+	if (ret)
+		return ret;
+
+	ret = ddr_run_level(ddr_read_gate);
+	if (ret)
+		return ret;
+	ret = ddr_run_level(ddr_write_data_level);
+	if (ret)
+		return ret;
+	ret = ddr_run_level(ddr_read_data_level);
+	if (ret)
+		return ret;
+
+	/* Adjust refresh timing for the board's fixed 256 MiB package. */
+	writel(0x0071004b, DDR_CTRL_BASE + 0x64);
+	writel(0x00000904, DDR_CTRL_BASE + 0x120);
+	writel(BIT(1), DDR_CTRL_BASE + CTRL_RFSHCTL3);
+	writel(0, DDR_CTRL_BASE + CTRL_RFSHCTL3);
+	writel(0x00400018, DDR_CTRL_BASE + CTRL_DFIUPD0);
+	writel(0, DDR_TOP_BASE + 0x14);
+	return ddr_check_ram();
 }
