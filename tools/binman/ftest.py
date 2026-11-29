@@ -6,6 +6,7 @@
 #
 #    python -m unittest func_test.TestFunctional.testHelp
 
+import binascii
 import collections
 import configparser
 import glob
@@ -6970,6 +6971,35 @@ fdt         fdtmap                Extract the devicetree blob from the fdtmap
                              entry_args=entry_args)
         err = stderr.getvalue()
         self.assertRegex(err, "Image 'image'.*missing bintools.*: openssl")
+
+    def testPackSophgoSpl(self):
+        """Check the CV181x ROM checksum ranges and the next-stage offset."""
+        spl = bytes(range(256)) * 2 + b'x'
+        trailer = b'next-stage'
+        self._MakeInputFile('sophgo-test-spl.bin', spl)
+        self._MakeInputFile('sophgo-test-fit.bin', trailer)
+        data = self._DoReadFile('vendor/sophgo_spl.dts')
+
+        self.assertEqual(b'CVBL01\n\0', data[:8])
+        header_crc, = struct.unpack_from('<I', data, 12)
+        self.assertEqual(0xcafe0000 | binascii.crc_hqx(data[16:0x800], 0),
+                         header_crc)
+        spl_crc, size, _, next_stage = struct.unpack_from('<4I', data, 0xd4)
+        self.assertEqual(1024, size)
+        self.assertEqual(0x1000 + size, next_stage)
+        self.assertEqual(trailer, data[next_stage:])
+        bl2 = data[0x1000:next_stage]
+        self.assertEqual(0xcafe0000 | binascii.crc_hqx(bl2, 0), spl_crc)
+        self.assertEqual(b'\x6f\0\0\x02' + bytes(28), bl2[:32])
+        self.assertEqual(spl, bl2[32:32 + len(spl)])
+        self.assertEqual(bytes(size - 32 - len(spl)), bl2[32 + len(spl):])
+
+    def testPackSophgoSplTooLarge(self):
+        """Reject SPL if the ROM prefix and alignment exceed SRAM."""
+        self._MakeInputFile('sophgo-test-spl.bin', bytes(0x37000 - 31))
+        self._MakeInputFile('sophgo-test-fit.bin', b'next-stage')
+        with self.assertRaisesRegex(ValueError, 'exceeds the CV181x BootROM'):
+            self._DoReadFile('vendor/sophgo_spl.dts')
 
     def testPackRockchipTpl(self):
         """Test that an image with a Rockchip TPL binary can be created"""

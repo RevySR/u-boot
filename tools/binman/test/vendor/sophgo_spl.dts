@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-2.0+
+
+/dts-v1/;
+
+/ {
+	binman {
+		sophgo-spl {
+			filename = "sophgo-test-spl.bin";
+		};
+
+		blob {
+			filename = "sophgo-test-fit.bin";
+		};
+	};
+};
