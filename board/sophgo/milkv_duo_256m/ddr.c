@@ -309,6 +309,48 @@ static const struct ddr_reg ddr3_ny_2g_routing[] = {
 	{ 0x002c, 0x00000004 },
 };
 
+/* PHY electrical tuning from the SDK DDR3-1866 x16 profile. */
+static const struct ddr_reg ddr3_1866_tuning[] = {
+	{ 0x0150, 0x00000005 },
+	{ 0x097c, 0x08080404 },
+	{ 0x0980, 0x08080808 },
+	{ 0x0a38, 0x00000606 },
+	{ 0x0a3c, 0x06060606 },
+	{ 0x0a78, 0x00000606 },
+	{ 0x0a7c, 0x06060606 },
+	{ 0x0b24, 0x00100010 },
+	{ 0x0b54, 0x00100010 },
+	{ 0x0410, 0x00120002 },
+	{ 0x0414, 0x00100002 },
+	{ 0x0a00, 0x06430643 },
+	{ 0x0a04, 0x06430643 },
+	{ 0x0a08, 0x06430643 },
+	{ 0x0a0c, 0x06430643 },
+	{ 0x0a10, 0x00000643 },
+	{ 0x0a14, 0x0a7e007e },
+	{ 0x0a40, 0x06480648 },
+	{ 0x0a44, 0x06480648 },
+	{ 0x0a48, 0x06480648 },
+	{ 0x0a4c, 0x06480648 },
+	{ 0x0a50, 0x00000648 },
+	{ 0x0a54, 0x0a7e007e },
+	{ 0x0500, 0x00041001 },
+	{ 0x0540, 0x00041001 },
+	{ 0x0504, 0x00100000 },
+	{ 0x0544, 0x00100000 },
+	{ 0x0138, 0x00000014 },
+	{ 0x0b00, 0x00020402 },
+	{ 0x0b04, 0x05020401 },
+	{ 0x0b08, 0x00313902 },
+	{ 0x0b30, 0x06000100 },
+	{ 0x0b34, 0x02010303 },
+	{ 0x0b38, 0x00323900 },
+	{ 0x0b0c, 0x00000a14 },
+	{ 0x0b3c, 0x00000a14 },
+	{ 0x0930, 0x04000400 },
+	{ 0x0934, 0x04000400 },
+};
+
 static void ddr_write_profile(void __iomem *base,
 			      const struct ddr_reg *regs, unsigned int count)
 {
@@ -316,7 +358,31 @@ static void ddr_write_profile(void __iomem *base,
 		writel(regs[i].value, base + regs[i].offset);
 }
 
-static int ddr3_pll_init(void)
+/* The SG2002 machine timer runs at 25 MHz before DDR is available. */
+#define DDR_TICKS_PER_US	25
+#define DDR_WAIT_TICKS		(10000 * DDR_TICKS_PER_US)
+
+static u64 ddr_ticks(void)
+{
+	u64 ticks;
+
+	asm volatile("rdtime %0" : "=r" (ticks));
+	return ticks;
+}
+
+static int ddr_wait(void __iomem *reg, u32 mask, u32 expected)
+{
+	u64 start = ddr_ticks();
+
+	do {
+		if ((readl(reg) & mask) == expected)
+			return 0;
+	} while (ddr_ticks() - start < DDR_WAIT_TICKS);
+
+	return -ETIMEDOUT;
+}
+
+static void ddr3_configure_ssc(void)
 {
 	const u32 rate_div16 = 1866 >> 4;
 	const u32 span = rate_div16 * 250 / 100;
@@ -327,25 +393,154 @@ static int ddr3_pll_init(void)
 	 * The numerator needs 64 bits at the source PLL rate.
 	 */
 	feedback = (752ULL << 26) / rate_div16;
-	writel(0, DDR_PHY_APB_BASE + 0x28);
-	writel(0x00080001, DDR_PHY_APB_BASE + 0x54);
-	writel(0x01010808, DDR_PHY_APB_BASE + 0x58);
 	writel(feedback, DDR_SSC_BASE + 0x54);
 	writel(span, DDR_SSC_BASE + 0x58);
 	writel((u64)feedback * 15 / (span * 1000), DDR_SSC_BASE + 0x5c);
 	clrsetbits_le32(DDR_SSC_BASE + 0x50, GENMASK(6, 0),
 			(~readl(DDR_SSC_BASE + 0x50) & BIT(0)) | BIT(5));
+}
+
+static int ddr3_pll_init(void)
+{
+	writel(0, DDR_PHY_APB_BASE + 0x28);
+	writel(0x00080001, DDR_PHY_APB_BASE + 0x54);
+	writel(0x01010808, DDR_PHY_APB_BASE + 0x58);
+	ddr3_configure_ssc();
 
 	clrsetbits_le32(DDR_PHY_APB_BASE + DDR_PLL_CONTROL, GENMASK(15, 0), 0x030b);
 	clrbits_le32(DDR_PHY_APB_BASE + DDR_PLL_STATUS, GENMASK(7, 0));
 	writel(1, DDR_PHY_APB_BASE + DDR_PLL_DIV_RESET);
 	setbits_le32(DDR_PHY_APB_BASE + DDR_PLL_CONTROL, DDR_PLL_MASTER_RESET);
 
-	for (unsigned int poll = 0; poll < 100000; poll++)
-		if (readl(DDR_PHY_APB_BASE + DDR_PLL_STATUS) & DDR_PLL_LOCKED)
-			return 0;
+	return ddr_wait(DDR_PHY_APB_BASE + DDR_PLL_STATUS,
+			DDR_PLL_LOCKED, DDR_PLL_LOCKED);
+}
 
-	return -ETIMEDOUT;
+#define PHY_PLL_SPEED		0x4c
+#define PHY_PLL_SPEED_CHANGE	BIT(0)
+#define PHY_PLL_SPEED_CURRENT	GENMASK(5, 4)
+#define PHY_PLL_SPEED_NEXT	GENMASK(9, 8)
+#define PHY_PLL_LOW_SPEED	BIT(13)
+#define PHY_PLL_HALF_SPEED	BIT(14)
+#define PHY_PLL_DQS_RESET	0x08
+#define PHY_DLL_CALIBRATE	0x40
+#define PHY_DLL_START		(BIT(1) | BIT(17))
+#define PHY_DLL_STATUS		0x3014
+#define PHY_DLL_DONE		BIT(16)
+#define CTRL_SWCTL		0x320
+#define CTRL_DFIMISC		0x1b0
+#define CTRL_DFI_START		BIT(5)
+#define CTRL_DFISTAT		0x1bc
+#define CTRL_DFI_DONE		BIT(0)
+#define CTRL_STAT		0x04
+#define CTRL_MODE		GENMASK(2, 0)
+#define CTRL_MODE_NORMAL	1
+
+static int ddr_phy_switch_clock(void)
+{
+	u32 speed = 0;
+	u32 next, current;
+
+	writel(0, DDR_PHY_APB_BASE + DDR_PLL_DIV_RESET);
+	writel(0, DDR_PHY_APB_BASE + PHY_PLL_DQS_RESET);
+	clrbits_le32(DDR_PHY_APB_BASE + DDR_PLL_CONTROL, DDR_PLL_MASTER_RESET);
+
+	/* Preserve the SDK's six APB reads after resetting the dividers. */
+	for (unsigned int i = 0; i < 6; i++)
+		speed = readl(DDR_PHY_APB_BASE + PHY_PLL_SPEED);
+	if (speed & PHY_PLL_SPEED_CHANGE) {
+		next = FIELD_GET(PHY_PLL_SPEED_NEXT, speed);
+		current = FIELD_GET(PHY_PLL_SPEED_CURRENT, speed);
+		if (next > 2)
+			return -EINVAL;
+
+		speed &= ~(PHY_PLL_SPEED_CURRENT | PHY_PLL_SPEED_NEXT);
+		speed |= FIELD_PREP(PHY_PLL_SPEED_CURRENT, next) |
+			 FIELD_PREP(PHY_PLL_SPEED_NEXT, current);
+		writel(speed, DDR_PHY_APB_BASE + PHY_PLL_SPEED);
+		switch (next) {
+		case 0:
+			setbits_le32(DDR_PHY_APB_BASE + DDR_PLL_CONTROL,
+				     PHY_PLL_LOW_SPEED);
+			break;
+		case 1:
+			setbits_le32(DDR_PHY_APB_BASE + DDR_PLL_CONTROL,
+				     PHY_PLL_HALF_SPEED);
+			break;
+		case 2:
+			clrbits_le32(DDR_PHY_APB_BASE + DDR_PLL_CONTROL,
+				     PHY_PLL_LOW_SPEED | PHY_PLL_HALF_SPEED);
+			ddr3_configure_ssc();
+			break;
+		}
+	}
+
+	writel(1, DDR_PHY_APB_BASE + DDR_PLL_DIV_RESET);
+	setbits_le32(DDR_PHY_APB_BASE + DDR_PLL_CONTROL, DDR_PLL_MASTER_RESET);
+	writel(1, DDR_PHY_APB_BASE + PHY_PLL_DQS_RESET);
+	return ddr_wait(DDR_PHY_APB_BASE + DDR_PLL_STATUS,
+			DDR_PLL_LOCKED, DDR_PLL_LOCKED);
+}
+
+static void ddr_dfi_request(bool start)
+{
+	writel(0, DDR_CTRL_BASE + CTRL_SWCTL);
+	clrsetbits_le32(DDR_CTRL_BASE + CTRL_DFIMISC, CTRL_DFI_START,
+			start ? CTRL_DFI_START : 0);
+	writel(1, DDR_CTRL_BASE + CTRL_SWCTL);
+}
+
+static int ddr_phy_start(void)
+{
+	u64 start;
+	int ret;
+
+	ddr_dfi_request(true);
+	/* Release command/address power-down before the byte lanes. */
+	clrbits_le32(DDR_PHY_APB_BASE + 0x40, BIT(24) | BIT(30));
+	writel(0, DDR_PHY_APB_BASE + 0x40);
+	setbits_le32(DDR_PHY_APB_BASE + 0x1c, BIT(7));
+	writel(0, DDR_PHY_APB_BASE);
+	clrbits_le32(DDR_PHY_APB_BASE + 0x1c, BIT(7));
+
+	ret = ddr_wait(DDR_PHY_BASE + 0x3028, BIT(8), BIT(8));
+	if (ret)
+		return ret;
+	writel(0, DDR_PHY_BASE + 0x118);
+	ret = ddr_phy_switch_clock();
+	if (ret)
+		return ret;
+
+	clrbits_le32(DDR_PHY_BASE + 0x154, BIT(0));
+	writel(0, DDR_PHY_BASE + 0x130);
+	clrbits_le32(DDR_PHY_BASE + PHY_DLL_CALIBRATE, PHY_DLL_START);
+	if (readl(DDR_PHY_APB_BASE + PHY_PLL_SPEED) & PHY_PLL_SPEED_CURRENT) {
+		setbits_le32(DDR_PHY_BASE + PHY_DLL_CALIBRATE, PHY_DLL_START);
+		ret = ddr_wait(DDR_PHY_BASE + PHY_DLL_STATUS, PHY_DLL_DONE, PHY_DLL_DONE);
+		if (ret)
+			return ret;
+	}
+
+	writel(BIT(31), DDR_PHY_APB_BASE + 0x40);
+	writel(0, DDR_PHY_APB_BASE);
+	/* The SDK waits 20 us before acknowledging PHY clock initialization. */
+	start = ddr_ticks();
+	while (ddr_ticks() - start < 20 * DDR_TICKS_PER_US)
+		;
+	writel(BIT(4), DDR_PHY_BASE + 0x120);
+	writel(1, DDR_PHY_BASE + 0x118);
+
+	clrbits_le32(DDR_PHY_BASE + 0x154, BIT(0));
+	writel(0, DDR_PHY_BASE + 0x130);
+	setbits_le32(DDR_PHY_BASE + 0x204, BIT(18));
+	setbits_le32(DDR_PHY_BASE + 0x224, BIT(18));
+
+	ret = ddr_wait(DDR_CTRL_BASE + CTRL_DFISTAT, CTRL_DFI_DONE, CTRL_DFI_DONE);
+	if (ret)
+		return ret;
+
+	ddr_dfi_request(false);
+	return ddr_wait(DDR_CTRL_BASE + CTRL_STAT, CTRL_MODE, CTRL_MODE_NORMAL);
 }
 
 int duo256m_ddr_configure(void)
@@ -373,5 +568,7 @@ int duo256m_ddr_configure(void)
 	writel(0x02620504, DDR_PHY_BASE + 0xa4);
 	ddr_write_profile(DDR_PHY_BASE, ddr3_ny_2g_routing,
 			  ARRAY_SIZE(ddr3_ny_2g_routing));
-	return 0;
+	ddr_write_profile(DDR_PHY_BASE, ddr3_1866_tuning,
+			  ARRAY_SIZE(ddr3_1866_tuning));
+	return ddr_phy_start();
 }

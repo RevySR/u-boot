@@ -83,7 +83,7 @@ int spl_board_init_f(void)
 		return ret;
 	}
 
-	printascii("Duo 256M DDR controller and PHY configured\n");
+	printascii("Duo 256M DDR DFI entered normal mode\n");
 
 	/* PHY training must complete before the loader can access DRAM. */
 	return -ENOSYS;
