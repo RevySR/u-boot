@@ -598,6 +598,15 @@ int cmdline_set_arg(char *buf, int maxlen, const char *cmdline,
 		    const char *set_arg, const char *new_val, int *posp);
 
 /**
+ * bootflow_cmdline_set() - Replace the owned command line for a bootflow
+ *
+ * @bflow: Bootflow to update
+ * @value: Command line to copy, or NULL to clear it
+ * Return: 0 on success, -ENOMEM if copying failed
+ */
+int bootflow_cmdline_set(struct bootflow *bflow, const char *value);
+
+/**
  * bootflow_cmdline_set_arg() - Set a single argument for a bootflow
  *
  * Update the allocated cmdline and set the bootargs variable

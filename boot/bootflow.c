@@ -802,12 +802,6 @@ int bootflow_iter_check_system(const struct bootflow_iter *iter)
 	return -ENOTSUPP;
 }
 
-/**
- * bootflow_cmdline_set() - Set the command line for a bootflow
- *
- * @value: New command-line string
- * Returns 0 if OK, -ENOENT if no current bootflow, -ENOMEM if out of memory
- */
 int bootflow_cmdline_set(struct bootflow *bflow, const char *value)
 {
 	char *cmdline = NULL;
