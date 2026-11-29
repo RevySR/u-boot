@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+#include <mips/loongson/loongson64g_4core_ls7a.dts>
+
+/ {
+	model = "Lemote A1901";
+	compatible = "lemote,a1901", "loongson,loongson64g-4core-ls7a";
+
+	aliases {
+		serial0 = &cpu_uart0;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+		bootargs = "earlycon console=ttyS0,115200n8";
+	};
+
+	/* SPL supplies reg from the trained and mapped DDR banks. */
+	memory {
+		device_type = "memory";
+	};
+
+	/* SPL replaces this placeholder with the actual core clock. */
+	cpuclk: cpu-clock {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <0>;
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu@0 {
+			compatible = "loongson,gs464v";
+			device_type = "cpu";
+			reg = <0>;
+			clocks = <&cpuclk>;
+		};
+
+		cpu@1 {
+			compatible = "loongson,gs464v";
+			device_type = "cpu";
+			reg = <1>;
+			clocks = <&cpuclk>;
+		};
+
+		cpu@2 {
+			compatible = "loongson,gs464v";
+			device_type = "cpu";
+			reg = <2>;
+			clocks = <&cpuclk>;
+		};
+
+		cpu@3 {
+			compatible = "loongson,gs464v";
+			device_type = "cpu";
+			reg = <3>;
+			clocks = <&cpuclk>;
+		};
+	};
+};

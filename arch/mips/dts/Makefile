@@ -3,6 +3,7 @@
 dtb-$(CONFIG_TARGET_AP121) += ap121.dtb
 dtb-$(CONFIG_TARGET_AP143) += ap143.dtb
 dtb-$(CONFIG_TARGET_AP152) += ap152.dtb
+dtb-$(CONFIG_TARGET_LEMOTE_A1901) += loongson64_lemote_a1901.dtb
 dtb-$(CONFIG_TARGET_MALTA) += mti,malta.dtb
 dtb-$(CONFIG_TARGET_PIC32MZDASK) += pic32mzda_sk.dtb
 dtb-$(CONFIG_TARGET_XILFPGA) += nexys4ddr.dtb
@@ -38,5 +39,5 @@ dtb-$(CONFIG_SOC_SERVAL) += serval_pcb105.dtb serval_pcb106.dtb
 
 include $(srctree)/scripts/Makefile.dts
 
-# Add any required device tree compiler flags here
-DTC_FLAGS +=
+# Keep the native A1901 control DTB aligned as in the MIPS upstream build.
+DTC_FLAGS_loongson64_lemote_a1901 += -a 0x8
