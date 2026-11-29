@@ -33,6 +33,8 @@ arch-$(CONFIG_CPU_MIPS32_R2) += -march=mips32r2 -Wa,-mips32r2
 arch-$(CONFIG_CPU_MIPS32_R6) += -march=mips32r6 -Wa,-mips32r6
 arch-$(CONFIG_CPU_MIPS64_R1) += -march=mips64 -Wa,-mips64
 arch-$(CONFIG_CPU_MIPS64_R2) += -march=mips64r2 -Wa,-mips64r2
+# GS464V requires the assembler's Loongson3 LL/SC workaround in every stage.
+cflags-$(CONFIG_TARGET_LEMOTE_A1901) += -Wa,-mfix-loongson3-llsc
 arch-$(CONFIG_CPU_MIPS64_R6) += -march=mips64r6 -Wa,-mips64r6
 arch-${CONFIG_CPU_MIPS64_OCTEON} += -march=octeon2
 
