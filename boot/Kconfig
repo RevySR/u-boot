@@ -630,6 +630,22 @@ config BOOTMETH_ANDROID
 	  Note that only MMC bootdevs are supported at present. This is caused
 	  by AVB being limited to MMC devices only.
 
+config HAVE_LINUX_MENU_BOOT
+	bool
+	help
+	  The platform can load a kernel and initrd and boot them using the
+	  platform firmware ABI through board_boot_linux_menu().
+
+config BOOTMETH_LINUX_MENU
+	bool
+
+config BOOTMETH_PMON
+	bool "Boot from a PMON boot.cfg menu"
+	depends on BOOTSTD && BLK && (HAVE_LINUX_MENU_BOOT || SANDBOX)
+	select BOOTMETH_LINUX_MENU
+	help
+	  Discover PMON kernel and initrd entries in /boot/boot.cfg.
+
 config BOOTMETH_CROS
 	bool "Bootdev support for Chromium OS"
 	depends on X86 || ARM || SANDBOX
