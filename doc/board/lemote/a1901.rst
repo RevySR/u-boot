@@ -1,0 +1,152 @@
+Lemote A1901
+============
+
+This tree contains the complete native U-Boot port for the Lemote A1901
+with a Loongson 3A4000 and LS7A. It is based on upstream v2027.01-rc3.
+SPL initializes DDR and the board, then loads U-Boot proper with its
+control device tree from the SPI NOR.
+
+Building the firmware
+---------------------
+
+Install the MIPS64 little-endian N64 cross compiler, device-tree compiler,
+OpenSSL headers, Python 3, libfdt and pyelftools. On Debian, the workflow
+in .github/workflows/a1901.yml lists the host build dependencies.
+
+::
+
+    export ARCH=mips CROSS_COMPILE=mips64el-linux-gnuabi64-
+    make O="$PWD/build" lemote_a1901_uboot_defconfig
+    make O="$PWD/build" -j8
+
+The build writes the 8 MiB image to build/a1901-uboot-spi.bin. The
+reset-linked SPL starts at offset zero. Its firmware FIT starts at
+0x400000. The build places the standalone FIT in build/a1901-uboot.itb.
+The native control DTS is
+``arch/mips/dts/loongson64_lemote_a1901.dts``. It includes the shared
+Loongson description from the devicetree-rebasing import.
+
+The Falcon profile builds both stages with the default make target.
+Use ``lemote_a1901_defconfig`` for a Falcon build. U-Boot proper
+uses the board DT for DRAM banks and the CPU clock. The SPI image
+produced by the LinuxBoot repository contains SPL and the Linux FIT.
+Falcon enters Linux directly and does not package U-Boot proper.
+
+Storage and Linux boot
+----------------------
+
+The native profile runs ``bootflow scan -b`` after the autoboot delay.
+Standard Boot hunts for USB storage first and NVMe second. The USB
+hunter initializes the xHCI controllers and discovers the installer
+without a preboot command.
+
+On the original AOSC 20261107 installer, both menus reside on the
+whole-device ISO 9660 filesystem. The GRUB flat menu is tried first.
+Its default entry, ``Install AOSC OS``, loads ``/boot/kernel`` and
+``/boot/live-initramfs.img``. All six PMON entries refer to
+``/boot/minird.img``. That path is absent on this medium. Selecting the
+PMON method reports the missing file.
+
+To inspect the flows and select the command-line entry supplied by GRUB,
+interrupt autoboot and run::
+
+    bootflow scan -l
+    bootmeth order grub
+    bootmeth set grub entry 3
+    bootflow scan -b
+
+Here ``entry 3`` selects the fourth active GRUB menu entry. Use
+``bootmeth set grub entry default`` to restore the file's selection.
+A board reset also restores the default method order because the native
+environment uses ``CONFIG_ENV_IS_NOWHERE=y``.
+
+When overriding ``kernel_addr_r``, choose a staging area outside the
+ELF load segment. Both the command and the menu handoff reserve the
+destination before moving the ELF segment.
+
+U-Boot loads the initrd into high DDR and starts the original MIPS64EL
+ELF through the Loongson EFI-like interface (LEFI). It passes the
+argument count in a0, a vector of 32-bit pointers in a1 and the LEFI
+tables in a2. The tables describe the CPUs and trained DDR. The kernel
+command line includes the selected entry's arguments and the initrd
+address and size. For a kernel that supports Loongson64 DT boot, the
+manual ``bootmips`` command also accepts an FDT address.
+
+The GRUB entries on this medium specify ``console=hvc0 console=ttyS0
+console=tty0``. U-Boot and early kernel output use 115200 baud. In the
+board test, UART0 later had divisor 139 with a 100 MHz input clock. A
+host receiver set to 44964 baud decoded the running kernel's serial
+output. On an unattended JTAG board reset the installer reached its
+automatic root login on ttyS0. The running kernel reported four online
+CPUs. Its saved command line matched the GRUB entry with ``rd_start``
+and ``rd_size`` appended by U-Boot.
+
+Earlier tests of the native LEFI handoff used a manually selected
+desktop profile. Five resets reached the login prompt. In a separate
+command-line session, four CPU-pinned workers each verified a 64 MiB
+file 980 times in 600 seconds. Those tests predate the menu boot methods.
+
+LS7A display and firmware provenance
+------------------------------------
+
+SPL programs PLL0 through PLL4, trains the independent 128 MiB graphics
+DDR3 and sets up the PCI interrupt pins. Native U-Boot assigns the PCI
+interrupt lines during enumeration. On the tested board, GPU 00:06.0
+and DC 00:06.1 reported INTA and lines 93 and 92 respectively. Linux
+reported 264 MHz for the display controller, 529 MHz for the graphics
+memory controller and 396 MHz for the GPU.
+
+The reset, voltage, clocks, DDR4 parameters and training, VREF, HT/UMA,
+SRAM, LS7A peripheral setup, graphics DDR3 data and C training routines,
+PCI INTx and parts of the memory and reset handoff derive from the
+PMON ``lm-a1901`` path at ``383daa3f2de2``. The factory SPI dump
+``a1901-spi.bin`` and the test LKBIOS image
+``klbios-4.2.1-KL1911061-test-A1901-nologo.fd`` contain matching
+SecMain instructions for core clock gating. The Linux LEFI ABI also
+informed the port. The owner has reserved the licensing and
+redistribution decision for the PMON-derived material.
+
+HT1 DMA windows
+---------------
+
+SPL follows the single-node lm-a1901 path in PMON's ls3a7a_ht_init.S
+on both sides of the HT link. LS7A revision zero skips the posted-write
+window. The other revisions enable it before configuring HT register
+access.
+
+The 512 MiB video aperture at bus address 0x20000000 uses CPU receive
+window 1. PMON derives the translation from the sum of the installed
+DIMM sizes in GiB. With 16 GiB installed, the control word is
+0xc0000460 and the backing address is 0x460000000.
+
+After the 8 MiB factory dump ``a1901-spi.bin`` was restored, the GRUB
+snapshot on the same board showed 0xc0000100 at HT1 offset 0x148.
+SPL reserves the mapped UMA range in the device tree. U-Boot excludes
+it from high-bank allocations and describes its location in LEFI.
+
+Initrd placement
+----------------
+
+The native loader obtains the byte length from the filesystem and
+allocates a contiguous, 64 KiB-aligned range in the SPL-described high
+DDR bank using LMB. This keeps the compressed kernel, its low DDR
+decompression area, and the initrd separate. For data above the 32-bit
+DMA address range it reads through a low-memory buffer. The final DT
+contains the physical start and exclusive end in two address cells
+when using the DT handoff.
+The lm-a1901 PMON menu loads the initrd at 0x84000000. The AOSC
+20261107 kernel ELF has its load segment at 0x87bf0000, leaving
+0x03bf0000 bytes before that segment. Loading the 78322112-byte
+live-initramfs.img there would overwrite part of the kernel segment.
+
+The following command loads the full initramfs from the USB disk.
+It sets ramdisk_addr_r and ramdisk_size after the complete read succeeds.
+
+::
+
+    loadinitrd usb 0:0 /boot/live-initramfs.img
+
+The optional last argument is an exclusive physical ceiling in hex.
+For example, use 100000000 when testing a kernel whose memory map ends
+at 4 GiB. Set ramdisk_limit to apply a ceiling to the default boot
+command. The receiving kernel must describe the selected range as RAM.

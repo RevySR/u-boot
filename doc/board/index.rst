@@ -36,6 +36,7 @@ Board-specific doc
    htc/index
    intel/index
    kontron/index
+   lemote/a1901
    lenovo/index
    lg/index
    liebherr/index

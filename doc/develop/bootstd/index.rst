@@ -9,6 +9,7 @@ Standard Boot
    overview
    extlinux
    pxelinux
+   linux-menus
    bls
    qfw
    android
