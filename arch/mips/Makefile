@@ -46,6 +46,11 @@ tune-$(CONFIG_MIPS_TUNE_34KC) += -mtune=34kc
 tune-$(CONFIG_MIPS_TUNE_74KC) += -mtune=74kc
 tune-${CONFIG_MIPS_TUNE_OCTEON3} += -mtune=octeon2
 
+# LS7A PCI BARs and extended config space are outside the CKSEG1 window.
+ifndef CONFIG_XPL_BUILD
+cflags-$(CONFIG_TARGET_LEMOTE_A1901) += -I$(srctree)/arch/mips/include/asm/mach-loongson64
+endif
+
 # Include default header files
 cflags-y += -I$(srctree)/arch/mips/include/asm/mach-generic
 

@@ -34,6 +34,12 @@ config PCI_AARDVARK
 	  Armada37x0 SoCs. The PCIe controller on Armada37x0 is based on
 	  Aardvark hardware.
 
+config PCI_LS7A
+	bool "Loongson LS7A PCI host controller"
+	help
+	  Access the PCI host bridge and devices through the LS7A extended
+	  configuration window described by the device tree.
+
 config PCI_PNP
 	bool "Enable Plug & Play support for PCI"
 	default y
