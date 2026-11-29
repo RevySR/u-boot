@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0+
 /* Load MIPS64 Linux initrds outside the CKSEG0 kernel/decompressor window. */
+#include <blk.h>
 #include <command.h>
+#include <part.h>
+#include "initrd.h"
 #include <cpu_func.h>
 #include <env.h>
 #include <fs.h>
@@ -18,7 +21,7 @@ DECLARE_GLOBAL_DATA_PTR;
 static phys_addr_t rd_base;
 static phys_size_t rd_len;
 
-static void discard_initrd(void)
+void a1901_discard_initrd(void)
 {
 	if (rd_len) {
 		lmb_free(rd_base, rd_len, LMB_NONE);
@@ -29,7 +32,7 @@ static void discard_initrd(void)
 }
 
 /* The bounce buffer is in the low bank used by U-Boot's allocator. */
-static int read_initrd(const char *ifname, const char *devpart, const char *file,
+static int read_initrd(struct blk_desc *desc, int part, const char *file,
 		       ulong addr, loff_t bytes)
 {
 	bool bounce = virt_to_phys((void *)addr) + bytes > (1ULL << 32);
@@ -47,7 +50,7 @@ static int read_initrd(const char *ifname, const char *devpart, const char *file
 		loff_t got;
 		ulong dst = bounce ? map_to_sysmem(buf) : addr;
 
-		ret = fs_set_blk_dev(ifname, devpart, FS_TYPE_ANY);
+		ret = fs_set_blk_dev_with_part(desc, part);
 		if (ret)
 			break;
 		ret = fs_read(file, dst, off, want, &got);
@@ -63,62 +66,74 @@ static int read_initrd(const char *ifname, const char *devpart, const char *file
 	return ret;
 }
 
-static int do_loadinitrd(struct cmd_tbl *cmdtp, int flag, int argc,
-			 char *const argv[])
+int a1901_load_initrd(struct blk_desc *desc, int part, const char *name,
+		      loff_t bytes, ulong phys_limit, ulong *addr)
 {
 	phys_addr_t first, limit, dest;
-	loff_t bytes;
-	ulong phys_limit;
 	int ret;
 
-	if (argc != 4 && argc != 5)
-		return CMD_RET_USAGE;
-	if (fs_set_blk_dev(argv[1], argv[2], FS_TYPE_ANY) ||
-	    fs_size(argv[3], &bytes) || bytes <= 0) {
-		printf("Cannot determine initrd size for %s\n", argv[3]);
-		return CMD_RET_FAILURE;
-	}
 	/* SPL has removed the low-bank alias from /memory/reg. */
 	first = virt_to_phys((void *)(ulong)gd->dram[1].start);
 	if (!gd->dram[1].size || gd->dram[1].size > U64_MAX - first)
-		return CMD_RET_FAILURE;
+		return -ENOMEM;
 	limit = first + gd->dram[1].size;
-	if (argc == 5) {
-		if (strict_strtoul(argv[4], 16, &phys_limit))
-			return CMD_RET_USAGE;
-		limit = min_t(phys_addr_t, limit, phys_limit);
-	}
+	limit = min_t(phys_addr_t, limit, phys_limit);
 	if (limit <= first || (u64)bytes > limit - first) {
 		puts("Initrd does not fit the permitted high RAM window\n");
-		return CMD_RET_FAILURE;
+		return -ENOMEM;
 	}
 
-	discard_initrd();
+	a1901_discard_initrd();
 	dest = gd->dram[1].start + (limit - first);
 	ret = lmb_alloc_mem(LMB_MEM_ALLOC_MAX, SZ_64K, &dest, bytes, LMB_NONE);
 	if (ret || dest < gd->dram[1].start) {
 		if (!ret)
 			lmb_free(dest, bytes, LMB_NONE);
 		puts("No contiguous high RAM range for initrd\n");
-		return CMD_RET_FAILURE;
+		return -ENOMEM;
 	}
 	rd_base = dest;
 	rd_len = bytes;
-	ret = read_initrd(argv[1], argv[2], argv[3], (ulong)dest, bytes);
+	ret = read_initrd(desc, part, name, (ulong)dest, bytes);
 	if (ret) {
-		discard_initrd();
+		a1901_discard_initrd();
 		printf("Initrd read failed (%d)\n", ret);
-		return CMD_RET_FAILURE;
+		return ret;
 	}
 	flush_cache((ulong)dest, bytes);
 	if (env_set_hex("ramdisk_addr_r", dest) || env_set_hex("ramdisk_size", bytes)) {
-		discard_initrd();
-		return CMD_RET_FAILURE;
+		a1901_discard_initrd();
+		return -ENOMEM;
 	}
 	printf("Initrd: %llu bytes at physical [%llx, %llx)\n", (u64)bytes,
 	       (u64)virt_to_phys((void *)(ulong)dest),
 	       (u64)virt_to_phys((void *)(ulong)dest) + bytes);
+	*addr = dest;
 	return 0;
+}
+
+static int do_loadinitrd(struct cmd_tbl *cmdtp, int flag, int argc,
+			 char *const argv[])
+{
+	struct disk_partition info;
+	struct blk_desc *desc;
+	ulong addr, limit = ULONG_MAX;
+	loff_t bytes;
+	int part;
+
+	if ((argc != 4 && argc != 5) ||
+	    (argc == 5 && strict_strtoul(argv[4], 16, &limit)))
+		return CMD_RET_USAGE;
+	part = part_get_info_by_dev_and_name_or_num(argv[1], argv[2], &desc,
+						   &info, 1);
+	if (part < 0 || fs_set_blk_dev_with_part(desc, part) ||
+	    fs_size(argv[3], &bytes) || bytes <= 0) {
+		printf("Cannot determine initrd size for %s\n", argv[3]);
+		return CMD_RET_FAILURE;
+	}
+
+	return a1901_load_initrd(desc, part, argv[3], bytes, limit, &addr) ?
+		CMD_RET_FAILURE : CMD_RET_SUCCESS;
 }
 
 U_BOOT_CMD(loadinitrd, 5, 0, do_loadinitrd,

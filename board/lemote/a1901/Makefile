@@ -4,4 +4,5 @@ obj-y += lowlevel_init.o core_power.o core_pll.o spd.o ddr_params.o ddr.o ddr_tr
 obj-y += ddr_wrlat.o ddr_bist.o ddr_read_bits.o ddr_write_bits.o
 else
 obj-$(CONFIG_OF_CONTROL) += board.o initrd.o lefi.o lefi_runtime.o
+obj-$(CONFIG_BOOTMETH_LINUX_MENU) += bootmenu.o
 endif

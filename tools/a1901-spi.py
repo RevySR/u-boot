@@ -28,7 +28,8 @@ def main():
     required = {"CONFIG_SPL_TEXT_BASE=0xffffffff9fc00000",
                 "CONFIG_A1901_SPL_UBOOT_BASE=0xffffffff9d400000",
                 "# CONFIG_SPL_OS_BOOT is not set", "CONFIG_CMD_UFETCH=y",
-                "CONFIG_BOOTSTD_FULL=y", 'CONFIG_PREBOOT="nvme scan; usb start"'}
+                "CONFIG_BOOTSTD_FULL=y", "CONFIG_BOOTMETH_GRUB=y",
+                "CONFIG_BOOTMETH_PMON=y", 'CONFIG_BOOTCOMMAND="bootflow scan -b"'}
     if required.difference(config) or "CONFIG_A1901_SPL_INHERIT_PCIE=y" in config:
         raise ValueError("expected the native NOR reset configuration")
     with (args.uboot_build / "u-boot").open("rb") as source:
