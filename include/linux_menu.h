@@ -52,5 +52,6 @@ int board_boot_linux_menu(const struct linux_menu_file *kernel,
 			  const char *cmdline);
 
 extern const struct linux_menu_format pmon_menu_format;
+extern const struct linux_menu_format grub_menu_format;
 
 #endif

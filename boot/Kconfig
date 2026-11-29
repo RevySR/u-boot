@@ -639,6 +639,13 @@ config HAVE_LINUX_MENU_BOOT
 config BOOTMETH_LINUX_MENU
 	bool
 
+config BOOTMETH_GRUB
+	bool "Boot from a flat GRUB menu"
+	depends on BOOTSTD && BLK && (HAVE_LINUX_MENU_BOOT || SANDBOX)
+	select BOOTMETH_LINUX_MENU
+	help
+	  Read declarative Linux menu entries from /boot/grub/grub.cfg.
+
 config BOOTMETH_PMON
 	bool "Boot from a PMON boot.cfg menu"
 	depends on BOOTSTD && BLK && (HAVE_LINUX_MENU_BOOT || SANDBOX)
