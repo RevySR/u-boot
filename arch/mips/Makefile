@@ -55,3 +55,9 @@ endif
 cflags-y += -I$(srctree)/arch/mips/include/asm/mach-generic
 
 PLATFORM_CPPFLAGS += $(arch-y) $(tune-y) $(cflags-y)
+
+ifeq ($(CONFIG_TARGET_LEMOTE_A1901),y)
+# The native SPL loads a firmware FIT from the cached SPI aperture.
+a1901-uboot-spi.bin: u-boot u-boot-nodtb.bin spl/u-boot-spl.bin dts/dt.dtb $(srctree)/tools/a1901-spi.py
+	$(Q)$(PYTHON3) $(srctree)/tools/a1901-spi.py $(objtree)
+endif
