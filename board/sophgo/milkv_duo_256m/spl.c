@@ -3,6 +3,7 @@
 #include <asm/global_data.h>
 #include <asm/io.h>
 #include <debug_uart.h>
+#include <linux/bitops.h>
 #include <linux/errno.h>
 #include <linux/libfdt.h>
 #include <linux/sizes.h>
@@ -121,6 +122,36 @@ void spl_perform_board_fixups(struct spl_image_info *image)
 		panic("Cannot record Duo 256M boot source in the device tree\n");
 }
 
+#define SG2002_CLK_BASE		((void __iomem *)0x03002000UL)
+#define SG2002_CLK_SELECT	0x020
+#define SG2002_CLK_BYPASS0	0x030
+#define SG2002_CLK_BYPASS1	0x034
+#define SG2002_CLK_VIDEO_AXI	0x0e4
+#define SG2002_CLK_VIDEO_SRC	0x0ec
+#define SG2002_CLK_C906		0x130
+#define SG2002_CLK_MPLL		0x908
+
+static void duo256m_init_clocks(void)
+{
+	/*
+	 * BootROM configures the MPLL to 1 GHz and leaves C906 in bypass.
+	 * Select divide-by-two without reprogramming the PLL or its supply.
+	 */
+	if (readl(SG2002_CLK_BASE + SG2002_CLK_MPLL) == 0x05508101) {
+		writel(0x00020309, SG2002_CLK_BASE + SG2002_CLK_C906);
+		setbits_le32(SG2002_CLK_BASE + SG2002_CLK_SELECT, BIT(23));
+		clrbits_le32(SG2002_CLK_BASE + SG2002_CLK_BYPASS1, BIT(6));
+	}
+
+	/*
+	 * Use the SDK's CAM1PLL parent for video AXI. Divide DISPPLL by
+	 * four for the video source to stay within the SDK's normal rate.
+	 */
+	writel(0x00030209, SG2002_CLK_BASE + SG2002_CLK_VIDEO_AXI);
+	writel(0x00040009, SG2002_CLK_BASE + SG2002_CLK_VIDEO_SRC);
+	clrbits_le32(SG2002_CLK_BASE + SG2002_CLK_BYPASS0, BIT(26) | BIT(27));
+}
+
 int spl_board_init_f(void)
 {
 	int ret;
@@ -134,6 +165,7 @@ int spl_board_init_f(void)
 	}
 
 	printascii("Duo 256M DDR training and memory check passed\n");
+	duo256m_init_clocks();
 	return 0;
 }
 
