@@ -36,7 +36,7 @@ static ulong duo256m_rom_read(struct spl_load_info *load, ulong offset,
 	if (offset > U32_MAX || size > U32_MAX - offset)
 		return 0;
 
-	return rom_read(buffer, offset, size, 0) ? 0 : size;
+	return rom_read(buffer, offset, size, 0) < 0 ? 0 : size;
 }
 
 void *board_spl_fit_buffer_addr(ulong size, int sectors, int block_size)
@@ -51,7 +51,7 @@ static int duo256m_load_fit(struct spl_image_info *image,
 			   struct spl_boot_device *bootdev)
 {
 	struct spl_load_info load;
-	u8 header[CV181X_SECTOR_SIZE] __aligned(32);
+	u8 header[CV181X_SECTOR_SIZE] __aligned(CV181X_SECTOR_SIZE);
 	u32 offset, size;
 
 	/* BootROM keeps the Param1 block in TPU SRAM. */
