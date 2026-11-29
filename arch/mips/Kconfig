@@ -39,6 +39,13 @@ config TARGET_MALTA
 	select SWAP_IO_SPACE
 	imply CMD_DM
 
+config TARGET_LEMOTE_A1901
+	bool "Support Lemote A1901"
+	select SPL_LOADER_SUPPORT if SPL
+	select SUPPORT_LITTLE_ENDIAN
+	select SUPPORTS_CPU_MIPS64_R2
+	select SUPPORT_SPL
+
 config ARCH_ATH79
 	bool "Support QCA/Atheros ath79"
 	select HAS_FIXED_TIMER_FREQUENCY
@@ -193,6 +200,7 @@ config TARGET_XILFPGA
 
 endchoice
 
+source "board/lemote/a1901/Kconfig"
 source "board/imgtec/boston/Kconfig"
 source "board/imgtec/malta/Kconfig"
 source "board/imgtec/xilfpga/Kconfig"

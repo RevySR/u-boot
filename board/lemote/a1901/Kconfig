@@ -1,0 +1,30 @@
+if TARGET_LEMOTE_A1901
+
+config SYS_BOARD
+	default "a1901"
+
+config SYS_VENDOR
+	default "lemote"
+
+config SYS_CONFIG_NAME
+	default "lemote_a1901"
+
+config A1901_SPL_UBOOT_BASE
+	hex "Address of the U-Boot FIT in the CPU NOR window"
+	depends on SPL && !SPL_OS_BOOT
+	default 0xffffffff9d400000
+	help
+	  The native U-Boot image places its firmware FIT at SPI offset
+	  0x400000. A RAM-linked debug SPL can select a staged FIT instead.
+
+config A1901_SPL_INHERIT_PCIE
+	bool "Reuse configured PCIe ports on A1901 SPL RAM entry"
+	depends on SPL
+	help
+	  Enable this for a RAM-linked SPL entered through a1901_after_dram
+	  after the previous boot stage has configured the LS7A root ports
+	  and quiesced its PCI devices. Reasserting PERST at this point can
+	  leave ports without a clock. Leave this disabled for reset boot
+	  from SPI NOR, where SPL must configure the ports itself.
+
+endif

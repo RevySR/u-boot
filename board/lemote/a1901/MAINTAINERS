@@ -1,0 +1,8 @@
+LEMOTE A1901 BOARD
+M:	Han Gao <revy@debian.org>
+S:	Maintained
+F:	board/lemote/a1901/
+F:	include/configs/lemote_a1901.h
+F:	configs/lemote_a1901_defconfig
+F:	configs/lemote_a1901_uboot_defconfig
+F:	arch/mips/dts/loongson64_lemote_a1901.dts
