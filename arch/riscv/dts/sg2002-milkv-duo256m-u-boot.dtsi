@@ -16,6 +16,8 @@
 };
 
 #ifdef CONFIG_SPL
+/delete-node/ &coprocessor_rtos;
+
 &uart0 {
 	bootph-pre-ram;
 	/* BootROM's 25 MHz UART clock remains active in SPL. */
